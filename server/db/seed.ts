@@ -528,7 +528,7 @@ withTransaction(() => {
   `);
   insOpp.run('opp_1', 'National Monsoon Prediction Challenge 2026', 'Submit ensemble rainfall forecast verification metrics using open gridded datasets. Open to trainees and early-career researchers.', 'CONTESTS', 'Indian Meteorological Society', daysAhead(30), 'https://mausam.imd.gov.in/', 'usr_curator_1', daysAgo(15), daysAgo(15));
   insOpp.run('opp_2', 'Scientific Assistant (Meteorology) Qualifying Exam Notice', 'Preparatory guidance and official syllabus registration window for national meteorological service recruitment.', 'EXAMINATIONS', 'National Weather Board', daysAhead(45), 'https://ssc.gov.in/', 'usr_curator_1', daysAgo(12), daysAgo(12));
-  insOpp.run('opp_3', 'InAmigos Young Climate Fellow Scholarship', 'Annual fellowship stipend supporting rural hydro-meteorological observers pursuing applied atmospheric diplomas.', 'SCHOLARSHIPS', 'InAmigos Foundation', daysAhead(22), 'https://mausamjournal.imd.gov.in/', 'usr_curator_2', daysAgo(10), daysAgo(8));
+  insOpp.run('opp_3', 'Young Climate Fellow Scholarship', 'Annual fellowship stipend supporting rural hydro-meteorological observers pursuing applied atmospheric diplomas.', 'SCHOLARSHIPS', 'National Climate Fellowship Programme', daysAhead(22), 'https://mausamjournal.imd.gov.in/', 'usr_curator_2', daysAgo(10), daysAgo(8));
   insOpp.run('opp_4', 'Satellite Cloud Classification Hackathon', 'Interpret historical INSAT-3D infrared frames to tag convective clusters with minimal latency.', 'CONTESTS', 'Space & Atmosphere Consortium', daysAhead(16), 'https://satellite.imd.gov.in/', 'usr_curator_2', daysAgo(6), daysAgo(6));
 
   // Bookmark for Ananya

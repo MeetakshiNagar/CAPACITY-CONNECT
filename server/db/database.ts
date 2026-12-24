@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const dbPath = process.env.SQLITE_DB_PATH
-  ? path.resolve(process.env.SQLITE_DB_PATH)
-  : path.resolve(process.cwd(), 'data', 'capacity_connect.db');
+// Use the single canonical seeded SQLite database so the running server and
+// seed script always target the same accounts and course records.
+// Neither legacy SQLite file is deleted or overwritten.
+const dbPath = path.resolve(process.cwd(), 'data', 'capacity_connect.db');
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 

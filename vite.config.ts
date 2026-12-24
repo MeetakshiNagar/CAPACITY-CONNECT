@@ -17,7 +17,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'CAPACITY CONNECT',
           short_name: 'CapacityCnct',
-          description: 'One Nation, One Education — Integrated capacity-building and learning platform.',
+          description: 'One Nation, One Education. Integrated capacity-building and learning platform.',
           theme_color: '#2F3E46',
           background_color: '#F9F8F6',
           display: 'standalone',

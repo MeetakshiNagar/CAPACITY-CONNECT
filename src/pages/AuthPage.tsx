@@ -41,7 +41,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
           <Link to="/" className="font-display text-xl font-bold tracking-tight text-[#2F3E46]">
             CAPACITY CONNECT
           </Link>
-          <p className="mt-1 text-xs text-[#6B7280]">One Nation, One Education · InAmigos Foundation</p>
+          <p className="mt-1 text-xs text-[#6B7280]">One Nation, One Education</p>
         </div>
 
         <div className="rounded-lg border border-[#E3E0D8] bg-white p-7">

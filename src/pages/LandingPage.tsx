@@ -77,7 +77,7 @@ export const LandingPage: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center">
             <p className="text-xs font-medium text-[#52796F]">
-              InAmigos Foundation · SIH2026075 · One Nation, One Education
+              One Nation, One Education
             </p>
             <h1 className="mt-4 font-display text-[clamp(2.15rem,4vw,3.4rem)] font-bold leading-[1.1] tracking-tight text-[#2F3E46] text-balance">
               Unified capacity building with strict academic governance.
@@ -294,7 +294,7 @@ export const LandingPage: React.FC = () => {
       <footer className="mt-8 border-t border-[#E3E0D8] bg-white">
         <div className="mx-auto flex max-w-[1240px] flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-6 py-8 text-xs text-[#6B7280]">
           <p>
-            <strong className="text-[#2F3E46]">CAPACITY CONNECT</strong> · One Nation, One Education · InAmigos Foundation (SIH2026075)
+            <strong className="text-[#2F3E46]">CAPACITY CONNECT</strong> — One Nation, One Education
           </p>
           <div className="flex items-center gap-5">
             <Link to="/verify/CC2026A7F49E12B8D301C58E4409F1AB" className="hover:text-[#1F2937]">Sample Verification</Link>

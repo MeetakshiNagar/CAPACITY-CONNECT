@@ -1,6 +1,6 @@
 # CAPACITY CONNECT — One Nation, One Education
 
-Integrated education and capacity-building web application developed for **Problem Statement SIH2026075** (**InAmigos Foundation**).
+Integrated education and capacity-building web application.
 
 CAPACITY CONNECT unifies five strictly separated single-role account experiences on a shared relational database, authentication layer, notification system, and REST API:
 

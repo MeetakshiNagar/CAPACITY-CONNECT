@@ -713,7 +713,7 @@ router.get('/certificates/:id/download', requireAuth, async (req: AuthRequest, r
   doc.rect(28, 28, doc.page.width - 56, doc.page.height - 56).lineWidth(2).stroke('#2F3E46');
   doc.rect(36, 36, doc.page.width - 72, doc.page.height - 72).lineWidth(0.75).stroke('#52796F');
 
-  doc.fillColor('#C05621').fontSize(11).text('INAMIGOS FOUNDATION  ·  ONE NATION, ONE EDUCATION', 0, 78, { align: 'center' });
+  doc.fillColor('#C05621').fontSize(11).text('ONE NATION, ONE EDUCATION', 0, 78, { align: 'center' });
   doc.fillColor('#2F3E46').fontSize(30).text('CAPACITY CONNECT', 0, 102, { align: 'center' });
   doc.fillColor('#52796F').fontSize(13).text('Certificate of Completion', 0, 144, { align: 'center' });
 
@@ -726,7 +726,7 @@ router.get('/certificates/:id/download', requireAuth, async (req: AuthRequest, r
   doc.image(qrBuffer, doc.page.width - 168, doc.page.height - 178, { width: 108 });
   doc.fillColor('#6B7280').fontSize(8.5).text(`ID: ${String(cert.certificate_hash)}`, 58, doc.page.height - 110);
   doc.fillColor('#6B7280').fontSize(8.5).text(`Verify online: /verify/${String(cert.certificate_hash)}`, 58, doc.page.height - 96);
-  doc.fillColor('#2F3E46').fontSize(10).text('Authorized Institutional Registry — SIH2026075', 58, doc.page.height - 134);
+  doc.fillColor('#2F3E46').fontSize(10).text('Verified Digital Certificate', 58, doc.page.height - 134);
 
   doc.end();
 });

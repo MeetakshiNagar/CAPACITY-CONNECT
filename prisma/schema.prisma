@@ -1,6 +1,6 @@
-// CAPACITY CONNECT — One Nation, One Education (SIH2026075)
-// Complete normalized PostgreSQL Prisma schema for production deployment.
-// Organization: InAmigos Foundation
+// CAPACITY CONNECT
+// Tagline: One Nation, One Education
+// Normalized PostgreSQL Prisma schema.
 
 generator client {
   provider = "prisma-client-js"
@@ -822,4 +822,22 @@ model ChatbotSourceContent {
 
   @@index([courseId, sourceType])
   @@map("chatbot_source_content")
+}
+
+model PlatformSetting {
+  id                      String   @id @default("default")
+  platformName            String   @default("CAPACITY CONNECT") @map("platform_name")
+  tagline                 String   @default("One Nation, One Education")
+  allowPublicRegistration Boolean  @default(true) @map("allow_public_registration")
+  retentionDaysArchived   Int      @default(365) @map("retention_days_archived")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
+}
+
+model SeedMeta {
+  key       String   @id
+  appliedAt DateTime @default(now()) @map("applied_at")
+
+  @@map("seed_meta")
 }

@@ -41,7 +41,7 @@ export const VerifyCertificatePage: React.FC = () => {
         </Link>
 
         <div className="mt-6 rounded-lg border border-[#E3E0D8] bg-white p-8">
-          <p className="text-xs font-medium text-[#52796F]">Public Certificate Registry · SIH2026075</p>
+          <p className="text-xs font-medium text-[#52796F]">Public Certificate Registry</p>
           <h1 className="mt-1 font-display text-2xl font-semibold text-[#2F3E46]">Verification Record</h1>
           <p className="mt-1 font-mono-num text-xs text-[#6B7280]">Hash: {hash}</p>
 
