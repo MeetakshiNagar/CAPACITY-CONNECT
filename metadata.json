@@ -2,5 +2,7 @@
   "name": "CAPACITY CONNECT",
   "description": "One Nation, One Education. Integrated capacity-building, course governance, assessment analytics, trainer recruitment, issue resolution, and opportunity hub platform.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
