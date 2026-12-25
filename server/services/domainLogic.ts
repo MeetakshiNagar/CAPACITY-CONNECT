@@ -1,32 +1,98 @@
 import crypto from 'node:crypto';
 
+export const READDRESSAL_WAIT_HOURS = 24;
+
 /**
- * Exact integer/rational Issue Resolution calculation (Section 16).
+ * Computes whether an issue has elapsed the minimum server-side waiting period
+ * from its original created_at timestamp before entering READDRESSAL_REQUIRED.
+ */
+export function getReaddressalGateInfo(
+  createdAtIso: string,
+  nowMs: number = Date.now(),
+  waitHours: number = READDRESSAL_WAIT_HOURS
+): {
+  elapsedHours: number;
+  remainingHours: number;
+  readdressalUnlocked: boolean;
+  readdressalEligibleAt: string;
+} {
+  const createdMs = new Date(createdAtIso).getTime();
+  const waitMs = waitHours * 3600 * 1000;
+  const elapsedMs = Number.isFinite(createdMs) ? Math.max(0, nowMs - createdMs) : 0;
+  const remainingMs = Math.max(0, waitMs - elapsedMs);
+  const eligibleAtMs = Number.isFinite(createdMs) ? createdMs + waitMs : nowMs + waitMs;
+
+  return {
+    elapsedHours: Math.round((elapsedMs / 3600000) * 10) / 10,
+    remainingHours: Math.round((remainingMs / 3600000) * 10) / 10,
+    readdressalUnlocked: elapsedMs >= waitMs,
+    readdressalEligibleAt: new Date(eligibleAtMs).toISOString(),
+  };
+}
+
+/**
+ * Exact integer/rational Issue Resolution calculation (Section 16 + 24-hour readdressal gate).
  * Avoids floating-point comparisons completely.
  *   N = number of original reporters
  *   Y = number of Yes votes
  *   R = total actual Yes/No responses
  *   p = required Yes percentage (0..100 integer)
  *   m = minimum response percentage (0..100 integer)
+ *   elapsedHours = server-computed hours elapsed since original issue creation (defaults to 24 for backward compatibility)
+ *   minHoursForReaddressal = minimum hours required before entering READDRESSAL_REQUIRED (default 24)
  */
 export function evaluateIssueResolution(
   N: number,
   Y: number,
   R: number,
   p: number,
-  m: number
+  m: number,
+  elapsedHours: number = READDRESSAL_WAIT_HOURS,
+  minHoursForReaddressal: number = READDRESSAL_WAIT_HOURS
 ): 'RESOLVED' | 'READDRESSAL_REQUIRED' | 'WAITING_FOR_RESPONSES' {
   if (N <= 0) return 'WAITING_FOR_RESPONSES';
-  // Rule 1: Y/N >= p%  <=>  Y * 100 >= p * N
+  // Rule 1: Y/N >= p%  <=>  Y * 100 >= p * N (resolves immediately even before 24 hours)
   if (Y * 100 >= p * N) {
     return 'RESOLVED';
   }
-  // Rule 2: Y/N < p% AND R/N >= m%  <=>  R * 100 >= m * N
+  // Rule 2: Y/N < p% AND R/N >= m%  <=>  R * 100 >= m * N, ONLY after 24 hours have elapsed
   if (R * 100 >= m * N) {
-    return 'READDRESSAL_REQUIRED';
+    if (elapsedHours >= minHoursForReaddressal) {
+      return 'READDRESSAL_REQUIRED';
+    }
+    return 'WAITING_FOR_RESPONSES';
   }
   // Rule 3: Otherwise wait for further responses
   return 'WAITING_FOR_RESPONSES';
+}
+
+/**
+ * Computes counts and percentages for issue statuses within a reporting scope.
+ * Safely returns 0% when total === 0.
+ */
+export function computeIssueStatusBreakdown(
+  issues: Array<{ status: string; actionCount?: number }>
+) {
+  const total = issues.length;
+  const pct = (count: number) => (total > 0 ? Math.round((count / total) * 1000) / 10 : 0);
+
+  const resolved = issues.filter((i) => i.status === 'RESOLVED').length;
+  const unresolved = total - resolved;
+  const readdressalRequired = issues.filter((i) => i.status === 'READDRESSAL_REQUIRED').length;
+  const open = issues.filter((i) => i.status === 'OPEN').length;
+  const waitingForResponses = issues.filter((i) => i.status === 'WAITING_FOR_RESPONSES').length;
+  const actionTaken = issues.filter((i) => (i.actionCount ?? 0) > 0 && i.status !== 'RESOLVED').length;
+
+  return {
+    total,
+    ALL: { count: total, percent: total > 0 ? 100 : 0 },
+    RESOLVED: { count: resolved, percent: pct(resolved) },
+    UNRESOLVED: { count: unresolved, percent: pct(unresolved) },
+    READDRESSAL_REQUIRED: { count: readdressalRequired, percent: pct(readdressalRequired) },
+    OPEN: { count: open, percent: pct(open) },
+    WAITING_FOR_RESPONSES: { count: waitingForResponses, percent: pct(waitingForResponses) },
+    ACTION_TAKEN: { count: actionTaken, percent: pct(actionTaken) },
+  };
 }
 
 /**

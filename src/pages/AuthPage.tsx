@@ -163,20 +163,6 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
             )}
           </p>
         </div>
-
-        {mode === 'login' && (
-          <div className="mt-5 rounded-lg border border-[#E3E0D8] bg-white p-4 text-xs text-[#6B7280]">
-            <p className="font-semibold text-[#2F3E46]">Development Evaluation Accounts</p>
-            <p className="mt-1">Password documented in <span className="font-mono-num">DEV_CREDENTIALS.md</span> (<span className="font-mono-num">CcDevUser!2026</span>):</p>
-            <div className="mt-2 grid grid-cols-1 gap-1 font-mono-num text-[11px]">
-              <button type="button" onClick={() => setEmail('ananya.verma@cc.dev')} className="text-left hover:text-[#C05621]">Trainee · ananya.verma@cc.dev</button>
-              <button type="button" onClick={() => setEmail('dr.sanjay.mehta@cc.dev')} className="text-left hover:text-[#C05621]">Creator · dr.sanjay.mehta@cc.dev</button>
-              <button type="button" onClick={() => setEmail('prof.vikram.singh@cc.dev')} className="text-left hover:text-[#C05621]">Mentor · prof.vikram.singh@cc.dev</button>
-              <button type="button" onClick={() => setEmail('rita.sharma@cc.dev')} className="text-left hover:text-[#C05621]">Curator · rita.sharma@cc.dev</button>
-              <button type="button" onClick={() => setEmail('admin@cc.dev')} className="text-left hover:text-[#C05621]">Admin · admin@cc.dev</button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

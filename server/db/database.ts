@@ -362,7 +362,7 @@ export function initSchema(): void {
 
     CREATE TABLE IF NOT EXISTS competency_criteria (
       id TEXT PRIMARY KEY,
-      target_role TEXT NOT NULL CHECK (target_role IN ('COURSE_CREATOR','COURSE_MENTOR')),
+      target_role TEXT NOT NULL CHECK (target_role IN ('COURSE_CREATOR','COURSE_MENTOR','BOTH')),
       title TEXT NOT NULL,
       skills_logic TEXT NOT NULL DEFAULT 'AND' CHECK (skills_logic IN ('AND','OR')),
       skills_json TEXT NOT NULL,
@@ -568,6 +568,30 @@ export function initSchema(): void {
     INSERT OR IGNORE INTO platform_settings (id, platform_name, tagline, allow_public_registration, retention_days_archived, updated_at)
     VALUES ('default', 'CAPACITY CONNECT', 'One Nation, One Education', 1, 365, ?)
   `).run(nowIso());
+
+  // Non-destructive upgrade: allow target_role = 'BOTH' on existing competency_criteria tables
+  const compMeta = db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'competency_criteria'`).get() as { sql?: string } | undefined;
+  if (compMeta?.sql && !compMeta.sql.includes("'BOTH'")) {
+    db.exec(`
+      PRAGMA foreign_keys = OFF;
+      BEGIN;
+      CREATE TABLE competency_criteria_new (
+        id TEXT PRIMARY KEY,
+        target_role TEXT NOT NULL CHECK (target_role IN ('COURSE_CREATOR','COURSE_MENTOR','BOTH')),
+        title TEXT NOT NULL,
+        skills_logic TEXT NOT NULL DEFAULT 'AND' CHECK (skills_logic IN ('AND','OR')),
+        skills_json TEXT NOT NULL,
+        qualifications_logic TEXT NOT NULL DEFAULT 'AND' CHECK (qualifications_logic IN ('AND','OR')),
+        qualifications_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO competency_criteria_new SELECT id, target_role, title, skills_logic, skills_json, qualifications_logic, qualifications_json, updated_at FROM competency_criteria;
+      DROP TABLE competency_criteria;
+      ALTER TABLE competency_criteria_new RENAME TO competency_criteria;
+      COMMIT;
+      PRAGMA foreign_keys = ON;
+    `);
+  }
 }
 
 initSchema();

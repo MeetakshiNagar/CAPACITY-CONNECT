@@ -144,262 +144,660 @@ export const AdminCourseOversightPage: React.FC = () => {
   );
 };
 
-// INDEPENDENT COMPETENCY MAPPING (Section 12)
+// UNIFIED COMPETENCY MAPPING & TRAINER RECRUITMENT (Sections 12, 13 & 14)
+// Keeps Competency Mapping and Trainer Recruitment conceptually distinct inside one workflow.
+type TrainerRoleFilter = 'BOTH' | 'COURSE_CREATOR' | 'COURSE_MENTOR';
+type EligibilityFilter = 'ALL' | 'ELIGIBLE' | 'INELIGIBLE';
+
 export const AdminCompetencyPage: React.FC = () => {
+  const [roleFilter, setRoleFilter] = useState<TrainerRoleFilter>('BOTH');
+  const [eligibilityFilter, setEligibilityFilter] = useState<EligibilityFilter>('ALL');
   const [criteria, setCriteria] = useState<Array<Record<string, unknown>>>([]);
+  const [reqs, setReqs] = useState<Array<Record<string, unknown>>>([]);
+  const [courses, setCourses] = useState<Array<Record<string, unknown>>>([]);
+  const [selectedCriteriaId, setSelectedCriteriaId] = useState<string>('');
+  const [activeMode, setActiveMode] = useState<'CRITERIA' | 'REQUIREMENT' | null>(null);
+  const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [evaluation, setEvaluation] = useState<Record<string, unknown> | null>(null);
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({
-    targetRole: 'COURSE_MENTOR',
+  const [loadingEval, setLoadingEval] = useState(false);
+
+  const [libPreview, setLibPreview] = useState<{
+    trainer: Record<string, unknown>;
+    sections: string[];
+    items: Array<Record<string, unknown>>;
+    readOnly?: boolean;
+  } | null>(null);
+  const [libSection, setLibSection] = useState<string>('ALL');
+
+  const [openCriteria, setOpenCriteria] = useState(false);
+  const [openReq, setOpenReq] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  const [criteriaForm, setCriteriaForm] = useState({
+    targetRole: 'BOTH',
     title: '',
     skillsLogic: 'AND',
     skillsText: '',
     qualificationsLogic: 'AND',
     qualificationsText: '',
   });
+  const [reqForm, setReqForm] = useState({
+    title: '',
+    courseId: '',
+    role: 'BOTH',
+    skillsLogic: 'AND',
+    skillsText: '',
+    qualificationsLogic: 'OR',
+    qualsText: '',
+  });
 
-  const load = () => apiFetch<{ criteria: Array<Record<string, unknown>> }>('/api/admin/competency-criteria').then((d) => setCriteria(d.criteria));
-  useEffect(() => { load(); }, []);
-
-  const runEval = async (id: string) => {
-    const res = await apiFetch<Record<string, unknown>>(`/api/admin/competency-criteria/${id}/evaluate`);
-    setEvaluation(res);
+  const loadAll = async () => {
+    const [critRes, reqRes, crsRes] = await Promise.all([
+      apiFetch<{ criteria: Array<Record<string, unknown>> }>('/api/admin/competency-criteria'),
+      apiFetch<{ requirements: Array<Record<string, unknown>> }>('/api/admin/recruitment'),
+      apiFetch<{ courses: Array<Record<string, unknown>> }>('/api/admin/courses'),
+    ]);
+    setCriteria(critRes.criteria);
+    setReqs(reqRes.requirements);
+    setCourses(crsRes.courses);
+    if (!selectedCourseId && crsRes.courses.length > 0) {
+      setSelectedCourseId(String(crsRes.courses[0].id));
+    }
+    if (!selectedCriteriaId && critRes.criteria.length > 0) {
+      setSelectedCriteriaId(String(critRes.criteria[0].id));
+    }
   };
 
-  const create = async (e: React.FormEvent) => {
+  useEffect(() => {
+    loadAll().catch((e) => setError(e instanceof Error ? e.message : 'Unable to load governance data.'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const runCriteriaEval = async (id: string, rf: TrainerRoleFilter = roleFilter) => {
+    setError('');
+    setNotice('');
+    setLoadingEval(true);
+    try {
+      const res = await apiFetch<Record<string, unknown>>(
+        `/api/admin/competency-criteria/${id}/evaluate?roleFilter=${rf}`
+      );
+      setActiveMode('CRITERIA');
+      setSelectedCriteriaId(id);
+      setEligibilityFilter('ALL');
+      setEvaluation({ ...res, sourceId: id, sourceKind: 'CRITERIA', list: res.results });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Evaluation failed.');
+    } finally {
+      setLoadingEval(false);
+    }
+  };
+
+  const runRequirementEval = async (reqId: string) => {
+    setError('');
+    setNotice('');
+    setLoadingEval(true);
+    try {
+      const res = await apiFetch<Record<string, unknown>>(
+        `/api/admin/recruitment/${reqId}/candidates`
+      );
+      const reqObj = res.requirement as Record<string, unknown>;
+      if (reqObj?.course_id) {
+        setSelectedCourseId(String(reqObj.course_id));
+      }
+      const normalized = ((res.candidates as Array<Record<string, unknown>>) || []).map((c) => ({
+        userId: c.user_id,
+        trainerId: c.trainer_id,
+        role: c.role,
+        fullName: c.full_name,
+        email: c.email,
+        designation: c.designation,
+        department: c.department,
+        yearsExp: c.years_exp,
+        approvalStatus: c.approval_status,
+        skills: c.skills,
+        qualifications: c.qualifications,
+        libraryCount: c.libraryCount,
+        issueStatus: c.issueStatus,
+        eligible: c.eligible,
+        skillsResult: c.skillsResult,
+        qualificationsResult: c.qualificationsResult,
+        missingCriteriaReasons: c.missingCriteriaReasons,
+        ineligibilityReasons: c.ineligibilityReasons,
+        canAssign: c.canAssign,
+      }));
+      setActiveMode('REQUIREMENT');
+      setEligibilityFilter('ALL');
+      setEvaluation({
+        ...res,
+        sourceId: reqId,
+        sourceKind: 'REQUIREMENT',
+        title: reqObj.title,
+        list: normalized,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to evaluate requirement candidates.');
+    } finally {
+      setLoadingEval(false);
+    }
+  };
+
+  // Re-evaluate automatically when trainer type changes during an active criteria run
+  const handleRoleFilterChange = (rf: TrainerRoleFilter) => {
+    setRoleFilter(rf);
+    if (activeMode === 'CRITERIA' && selectedCriteriaId) {
+      runCriteriaEval(selectedCriteriaId, rf);
+    }
+  };
+
+  const inspectLibrary = async (trainerUserId: string) => {
+    setError('');
+    try {
+      const res = await apiFetch<{
+        trainer: Record<string, unknown>;
+        sections: string[];
+        items: Array<Record<string, unknown>>;
+        readOnly?: boolean;
+      }>(`/api/library/trainer/${trainerUserId}`);
+      setLibSection('ALL');
+      setLibPreview(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to inspect trainer library.');
+    }
+  };
+
+  const recruitAndAssign = async (trainerUserId: string, trainerName: string) => {
+    setError('');
+    setNotice('');
+    if (!evaluation) return;
+    if (!selectedCourseId) {
+      setError('Select a target course before assigning a trainer.');
+      return;
+    }
+    try {
+      if (evaluation.sourceKind === 'REQUIREMENT') {
+        await apiFetch(`/api/admin/recruitment/${String(evaluation.sourceId)}/assign`, {
+          method: 'POST',
+          body: JSON.stringify({ trainerUserId, courseId: selectedCourseId }),
+        });
+      } else {
+        await apiFetch(`/api/admin/competency-criteria/${String(evaluation.sourceId)}/assign`, {
+          method: 'POST',
+          body: JSON.stringify({ trainerUserId, courseId: selectedCourseId, roleFilter }),
+        });
+      }
+      const courseTitle = courses.find((c) => String(c.id) === selectedCourseId)?.title || 'selected course';
+      setNotice(`${trainerName} recruited and assigned to ${String(courseTitle)}. Notification sent.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Assignment rejected by server.');
+    }
+  };
+
+  const createCriteria = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/api/admin/competency-criteria', {
-      method: 'POST',
-      body: JSON.stringify({
-        targetRole: form.targetRole,
-        title: form.title,
-        skillsLogic: form.skillsLogic,
-        skills: form.skillsText.split(',').map((s) => s.trim()).filter(Boolean),
-        qualificationsLogic: form.qualificationsLogic,
-        qualifications: form.qualificationsText.split(',').map((s) => s.trim()).filter(Boolean),
-      }),
-    });
-    setOpen(false);
-    setForm({ targetRole: 'COURSE_MENTOR', title: '', skillsLogic: 'AND', skillsText: '', qualificationsLogic: 'AND', qualificationsText: '' });
-    load();
+    setError('');
+    try {
+      await apiFetch('/api/admin/competency-criteria', {
+        method: 'POST',
+        body: JSON.stringify({
+          targetRole: criteriaForm.targetRole,
+          title: criteriaForm.title,
+          skillsLogic: criteriaForm.skillsLogic,
+          skills: criteriaForm.skillsText.split(',').map((s) => s.trim()).filter(Boolean),
+          qualificationsLogic: criteriaForm.qualificationsLogic,
+          qualifications: criteriaForm.qualificationsText.split(',').map((s) => s.trim()).filter(Boolean),
+        }),
+      });
+      setOpenCriteria(false);
+      setCriteriaForm({ targetRole: 'BOTH', title: '', skillsLogic: 'AND', skillsText: '', qualificationsLogic: 'AND', qualificationsText: '' });
+      setNotice('Competency criteria saved.');
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save criteria.');
+    }
   };
+
+  const createRequirement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const rolesNeeded =
+        reqForm.role === 'BOTH' ? ['COURSE_CREATOR', 'COURSE_MENTOR'] : [reqForm.role];
+      await apiFetch('/api/admin/recruitment', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: reqForm.title,
+          courseId: reqForm.courseId || null,
+          rolesNeeded,
+          skillsLogic: reqForm.skillsLogic,
+          skills: reqForm.skillsText.split(',').map((s) => s.trim()).filter(Boolean),
+          qualificationsLogic: reqForm.qualificationsLogic,
+          qualifications: reqForm.qualsText.split(',').map((s) => s.trim()).filter(Boolean),
+        }),
+      });
+      setOpenReq(false);
+      setReqForm({ title: '', courseId: '', role: 'BOTH', skillsLogic: 'AND', skillsText: '', qualificationsLogic: 'OR', qualsText: '' });
+      setNotice('Recruitment requirement created.');
+      loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create requirement.');
+    }
+  };
+
+  const evalList = (evaluation?.list as Array<Record<string, unknown>>) || [];
+  const eligibleCount = evalList.filter((c) => Boolean(c.eligible)).length;
+  const ineligibleCount = evalList.length - eligibleCount;
+  const visibleCandidates = evalList.filter((c) => {
+    if (eligibilityFilter === 'ELIGIBLE') return Boolean(c.eligible);
+    if (eligibilityFilter === 'INELIGIBLE') return !c.eligible;
+    return true;
+  });
+
+  const libVisibleItems = libPreview
+    ? (libSection === 'ALL' ? libPreview.items : libPreview.items.filter((i) => i.section === libSection))
+    : [];
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Competency Mapping"
-        subtitle="Independent of Trainer Recruitment. Rule: (Skills group satisfied) AND (Qualifications group satisfied). Deterministic matching — no ranking."
+        title="Competency Mapping & Trainer Recruitment"
+        subtitle="Unified workflow keeping deterministic competency evaluation and final trainer recruitment distinct. Zero ranking, zero auto-relaxation."
         action={
-          <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-md bg-[#C05621] px-4 py-2 text-xs font-medium text-white">
-            <Plus className="h-3.5 w-3.5" /> Define Criteria
-          </button>
-        }
-      />
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {criteria.map((c) => (
-          <div key={String(c.id)} className="rounded-lg border border-[#E3E0D8] bg-white p-5 space-y-2">
-            <p className="font-mono-num text-xs text-[#52796F]">{String(c.target_role)}</p>
-            <h3 className="font-display text-base font-semibold text-[#1F2937]">{String(c.title)}</h3>
-            <p className="text-xs text-[#6B7280]">Skills ({String(c.skills_logic)}): {(c.skills as string[]).join(', ')}</p>
-            <p className="text-xs text-[#6B7280]">Qualifications ({String(c.qualifications_logic)}): {(c.qualifications as string[]).join(', ')}</p>
-            <button onClick={() => runEval(String(c.id))} className="mt-2 rounded-md bg-[#2F3E46] px-3.5 py-1.5 text-xs font-medium text-white">
-              Evaluate Eligible Accounts
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => setOpenCriteria(true)} className="inline-flex items-center gap-1.5 rounded-md border border-[#E3E0D8] bg-white px-3.5 py-2 text-xs font-medium text-[#2F3E46] hover:bg-[#F2F0EC]">
+              <Plus className="h-3.5 w-3.5" /> Define Criteria
+            </button>
+            <button onClick={() => setOpenReq(true)} className="inline-flex items-center gap-1.5 rounded-md bg-[#C05621] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#9C4217]">
+              <Plus className="h-3.5 w-3.5" /> New Recruitment Req
             </button>
           </div>
-        ))}
-      </div>
-
-      {evaluation && (
-        <div className="rounded-lg border border-[#E3E0D8] bg-white p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-semibold">Evaluation Result — {Number(evaluation.qualifyingCount)} Qualifying</h3>
-          </div>
-          {Boolean(evaluation.warning) && <AlertMessage kind="warning" message={String(evaluation.warning)} />}
-          <div className="divide-y divide-[#E3E0D8]">
-            {((evaluation.results as Array<Record<string, unknown>>) || []).map((r) => (
-              <div key={String(r.userId)} className="py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-medium text-sm text-[#1F2937]">{String(r.fullName)} ({String(r.approvalStatus)})</p>
-                  <p className="text-[#6B7280]">Skills: {(r.skills as string[]).join(', ')} · Quals: {(r.qualifications as string[]).join(', ')}</p>
-                </div>
-                <span className={`inline-flex items-center gap-1 font-semibold ${r.eligible ? 'text-[#52796F]' : 'text-[#DC2626]'}`}>
-                  {r.eligible ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
-                  {r.eligible ? 'Eligible' : 'Does Not Qualify'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <Modal open={open} onClose={() => setOpen(false)} title="Define Eligibility Criteria">
-        <form onSubmit={create} className="space-y-3">
-          <input required placeholder="Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
-          <select value={form.targetRole} onChange={(e) => setForm({ ...form, targetRole: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm">
-            <option value="COURSE_MENTOR">COURSE_MENTOR</option>
-            <option value="COURSE_CREATOR">COURSE_CREATOR</option>
-          </select>
-          <div className="grid grid-cols-3 gap-2">
-            <select value={form.skillsLogic} onChange={(e) => setForm({ ...form, skillsLogic: e.target.value })} className="rounded-md border border-[#E3E0D8] px-2 py-2 text-xs"><option value="AND">Skills AND</option><option value="OR">Skills OR</option></select>
-            <input required placeholder="Comma-separated skills" value={form.skillsText} onChange={(e) => setForm({ ...form, skillsText: e.target.value })} className="col-span-2 rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <select value={form.qualificationsLogic} onChange={(e) => setForm({ ...form, qualificationsLogic: e.target.value })} className="rounded-md border border-[#E3E0D8] px-2 py-2 text-xs"><option value="AND">Quals AND</option><option value="OR">Quals OR</option></select>
-            <input required placeholder="Comma-separated qualifications" value={form.qualificationsText} onChange={(e) => setForm({ ...form, qualificationsText: e.target.value })} className="col-span-2 rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
-          </div>
-          <button type="submit" className="rounded-md bg-[#C05621] px-4 py-2 text-xs font-medium text-white">Save Criteria</button>
-        </form>
-      </Modal>
-    </div>
-  );
-};
-
-// SEPARATE TRAINER RECRUITMENT WORKFLOW (Section 13)
-export const AdminRecruitmentPage: React.FC = () => {
-  const [reqs, setReqs] = useState<Array<Record<string, unknown>>>([]);
-  const [courses, setCourses] = useState<Array<Record<string, unknown>>>([]);
-  const [candidatesData, setCandidatesData] = useState<Record<string, unknown> | null>(null);
-  const [libPreview, setLibPreview] = useState<{ trainer: Record<string, unknown>; items: Array<Record<string, unknown>> } | null>(null);
-  const [notice, setNotice] = useState('');
-  const [openCreate, setOpenCreate] = useState(false);
-  const [form, setForm] = useState({ title: '', courseId: '', role: 'COURSE_MENTOR', skillsText: '', qualsText: '' });
-
-  const load = () => {
-    apiFetch<{ requirements: Array<Record<string, unknown>> }>('/api/admin/recruitment').then((d) => setReqs(d.requirements));
-    apiFetch<{ courses: Array<Record<string, unknown>> }>('/api/admin/courses').then((d) => setCourses(d.courses));
-  };
-  useEffect(() => { load(); }, []);
-
-  const viewCandidates = async (id: string) => {
-    setCandidatesData(await apiFetch(`/api/admin/recruitment/${id}/candidates`));
-  };
-
-  const assign = async (reqId: string, trainerUserId: string, courseId: string) => {
-    await apiFetch(`/api/admin/recruitment/${reqId}/assign`, { method: 'POST', body: JSON.stringify({ trainerUserId, courseId }) });
-    setNotice('Trainer assigned and persistent notification delivered.');
-  };
-
-  const createReq = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await apiFetch('/api/admin/recruitment', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: form.title,
-        courseId: form.courseId || null,
-        rolesNeeded: [form.role],
-        skillsLogic: 'AND',
-        skills: form.skillsText.split(',').map((s) => s.trim()).filter(Boolean),
-        qualificationsLogic: 'OR',
-        qualifications: form.qualsText.split(',').map((s) => s.trim()).filter(Boolean),
-      }),
-    });
-    setOpenCreate(false);
-    load();
-  };
-
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Trainer Recruitment"
-        subtitle="Separate workflow from Competency Mapping. Inspect eligible approved trainers, Trainer Libraries, and Issue Status before final assignment."
-        action={
-          <button onClick={() => setOpenCreate(true)} className="inline-flex items-center gap-1.5 rounded-md bg-[#C05621] px-4 py-2 text-xs font-medium text-white">
-            <Plus className="h-3.5 w-3.5" /> New Recruitment Requirement
-          </button>
         }
       />
+
+      {error && <AlertMessage kind="error" message={error} onDismiss={() => setError('')} />}
       {notice && <AlertMessage kind="success" message={notice} onDismiss={() => setNotice('')} />}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {reqs.map((r) => (
-          <div key={String(r.id)} className="rounded-lg border border-[#E3E0D8] bg-white p-5 space-y-2">
-            <p className="font-mono-num text-xs text-[#6B7280]">{String(r.status)} · {String(r.course_code || 'Any course')}</p>
-            <h3 className="font-display text-base font-semibold text-[#1F2937]">{String(r.title)}</h3>
-            <p className="text-xs text-[#6B7280]">Roles: {(r.rolesNeeded as string[]).join(', ')} · Skills: {(r.skills as string[]).join(', ')}</p>
-            <button onClick={() => viewCandidates(String(r.id))} className="rounded-md bg-[#2F3E46] px-3.5 py-1.5 text-xs font-medium text-white">
-              Review Candidates & Libraries
+      {/* Step 1: Trainer Type Selection */}
+      <div className="rounded-lg border border-[#E3E0D8] bg-white p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-[#2F3E46] uppercase tracking-wider">Step 1 · Trainer Type Scope</p>
+          <p className="mt-0.5 text-xs text-[#6B7280]">Choose whether competency mapping evaluates Course Creators, Course Mentors, or both roles together.</p>
+        </div>
+        <div className="inline-flex flex-wrap gap-1 rounded-md border border-[#E3E0D8] bg-[#F9F8F6] p-1">
+          {(
+            [
+              ['COURSE_CREATOR', 'Course Creator'],
+              ['COURSE_MENTOR', 'Course Mentor'],
+              ['BOTH', 'Both'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => handleRoleFilterChange(val)}
+              className={`rounded px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                roleFilter === val ? 'bg-[#2F3E46] text-white' : 'text-[#6B7280] hover:text-[#1F2937]'
+              }`}
+            >
+              {label}
             </button>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
 
-      {candidatesData && (() => {
-        const req = candidatesData.requirement as Record<string, unknown>;
-        const cands = (candidatesData.candidates as Array<Record<string, unknown>>) || [];
-        return (
-          <div className="rounded-lg border border-[#E3E0D8] bg-white p-6 space-y-4">
-            <h3 className="font-display text-base font-semibold">Candidates for: {String(req.title)}</h3>
-            {Boolean(candidatesData.warning) && <AlertMessage kind="warning" message={String(candidatesData.warning)} />}
-            <div className="divide-y divide-[#E3E0D8]">
-              {cands.map((cand) => {
-                const iss = cand.issueStatus as { open: number; resolved: number };
+      {/* Step 2: Two Distinct Concepts Side-by-Side (Competency Criteria vs Recruitment Requirements) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section className="space-y-3">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#1F2937]">Step 2A · Competency Mapping Criteria</h2>
+            <p className="text-xs text-[#6B7280]">Deterministic rule: (Skills group satisfied) AND (Qualifications group satisfied).</p>
+          </div>
+          <div className="space-y-3">
+            {criteria.length === 0 ? (
+              <EmptyBlock title="No criteria defined" description="Create competency criteria to evaluate candidates." />
+            ) : (
+              criteria.map((c) => {
+                const isSelected = evaluation?.sourceKind === 'CRITERIA' && evaluation?.sourceId === c.id;
                 return (
-                  <div key={String(cand.user_id)} className="py-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div>
-                      <p className="font-medium text-sm text-[#1F2937]">{String(cand.full_name)} · {String(cand.approval_status)}</p>
-                      <p className="text-[#6B7280]">Library items: {Number(cand.libraryCount)} · Issues: {iss.open} open / {iss.resolved} resolved</p>
-                      <p className="text-[#6B7280]">Match: {cand.eligible ? 'Eligible' : 'Not eligible'}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
+                  <div key={String(c.id)} className={`rounded-lg border p-4 space-y-2 transition-colors ${isSelected ? 'border-[#2F3E46] bg-[#E9F0EE]/40' : 'border-[#E3E0D8] bg-white'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono-num text-[11px] text-[#52796F]">Target: {String(c.target_role)}</p>
+                        <h3 className="font-display text-sm font-semibold text-[#1F2937]">{String(c.title)}</h3>
+                      </div>
                       <button
-                        onClick={async () => setLibPreview(await apiFetch(`/api/library/trainer/${String(cand.user_id)}`))}
-                        className="inline-flex items-center gap-1 rounded border border-[#E3E0D8] px-3 py-1.5"
+                        onClick={() => runCriteriaEval(String(c.id), roleFilter)}
+                        className="shrink-0 rounded-md bg-[#2F3E46] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1F2937]"
                       >
-                        <FolderOpen className="h-3.5 w-3.5" /> View Library
+                        Run Mapping
                       </button>
-                      {Boolean(cand.canAssign) && Boolean(req.course_id) && (
+                    </div>
+                    <p className="text-xs text-[#6B7280]">
+                      <strong className="text-[#1F2937]">Skills ({String(c.skills_logic)}):</strong> {(c.skills as string[]).join(', ')}
+                    </p>
+                    <p className="text-xs text-[#6B7280]">
+                      <strong className="text-[#1F2937]">Qualifications ({String(c.qualifications_logic)}):</strong> {(c.qualifications as string[]).join(', ')}
+                    </p>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#1F2937]">Step 2B · Course Recruitment Requirements</h2>
+            <p className="text-xs text-[#6B7280]">Course-specific openings with dedicated role and criteria requirements.</p>
+          </div>
+          <div className="space-y-3">
+            {reqs.length === 0 ? (
+              <EmptyBlock title="No open requirements" description="Create a course recruitment requirement to track openings." />
+            ) : (
+              reqs.map((r) => {
+                const isSelected = evaluation?.sourceKind === 'REQUIREMENT' && evaluation?.sourceId === r.id;
+                return (
+                  <div key={String(r.id)} className={`rounded-lg border p-4 space-y-2 transition-colors ${isSelected ? 'border-[#C05621] bg-[#C05621]/5' : 'border-[#E3E0D8] bg-white'}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-mono-num text-[11px] text-[#C05621]">{String(r.status)} · {String(r.course_code || 'Any course')}</p>
+                        <h3 className="font-display text-sm font-semibold text-[#1F2937]">{String(r.title)}</h3>
+                      </div>
+                      <button
+                        onClick={() => runRequirementEval(String(r.id))}
+                        className="shrink-0 rounded-md bg-[#C05621] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#9C4217]"
+                      >
+                        Review Pool
+                      </button>
+                    </div>
+                    <p className="text-xs text-[#6B7280]">
+                      <strong className="text-[#1F2937]">Roles:</strong> {(r.rolesNeeded as string[]).join(', ')} · <strong className="text-[#1F2937]">Skills ({String(r.skills_logic)}):</strong> {(r.skills as string[]).join(', ')}
+                    </p>
+                    <p className="text-xs text-[#6B7280]">
+                      <strong className="text-[#1F2937]">Qualifications ({String(r.qualifications_logic)}):</strong> {(r.qualifications as string[]).join(', ')}
+                    </p>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* Step 3, 4 & 5: Candidate Pool, Eligibility Filters, Library Inspection & Direct Assignment */}
+      {loadingEval ? (
+        <LoadingBlock label="Evaluating candidates deterministically…" />
+      ) : evaluation ? (
+        <div className="rounded-lg border border-[#E3E0D8] bg-white p-6 space-y-5">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-[#E3E0D8] pb-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#52796F]">
+                Step 3–5 · {evaluation.sourceKind === 'REQUIREMENT' ? 'Recruitment Pool' : `Competency Mapping · ${String(evaluation.roleFilter || roleFilter)}`}
+              </p>
+              <h3 className="mt-0.5 font-display text-lg font-semibold text-[#1F2937]">
+                {String((evaluation.criteria as Record<string, unknown> | undefined)?.title || evaluation.title || 'Candidate Evaluation')}
+              </h3>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs text-[#6B7280]">Target course for assignment:</label>
+              <select
+                value={selectedCourseId}
+                onChange={(e) => setSelectedCourseId(e.target.value)}
+                className="rounded-md border border-[#E3E0D8] bg-white px-3 py-1.5 text-xs text-[#1F2937]"
+              >
+                <option value="">Select course…</option>
+                {courses.map((crs) => (
+                  <option key={String(crs.id)} value={String(crs.id)}>
+                    {String(crs.code)}: {String(crs.title)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {Boolean(evaluation.warning) && <AlertMessage kind="warning" message={String(evaluation.warning)} />}
+
+          {/* Eligibility Filter Bar */}
+          <div className="inline-flex flex-wrap gap-1 rounded-md border border-[#E3E0D8] bg-[#F9F8F6] p-1">
+            {(
+              [
+                ['ALL', `All Candidates (${evalList.length})`],
+                ['ELIGIBLE', `Eligible Candidates (${eligibleCount})`],
+                ['INELIGIBLE', `Ineligible Candidates (${ineligibleCount})`],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setEligibilityFilter(k)}
+                className={`rounded px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  eligibilityFilter === k ? 'bg-[#2F3E46] text-white' : 'text-[#6B7280] hover:text-[#1F2937]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {visibleCandidates.length === 0 ? (
+            <EmptyBlock
+              title="No candidates match this filter"
+              description="Switch the eligibility filter or trainer type scope above to inspect other candidates."
+            />
+          ) : (
+            <div className="divide-y divide-[#E3E0D8]">
+              {visibleCandidates.map((cand) => {
+                const isEligible = Boolean(cand.eligible);
+                const canAssign = Boolean(cand.canAssign);
+                const iss = (cand.issueStatus as { open: number; resolved: number }) || { open: 0, resolved: 0 };
+                const missingReasons = (cand.missingCriteriaReasons as string[]) || [];
+                const skillsRes = cand.skillsResult as { satisfied: boolean; matched: string[]; missing: string[] } | undefined;
+                const qualsRes = cand.qualificationsResult as { satisfied: boolean; matched: string[]; missing: string[] } | undefined;
+
+                return (
+                  <div key={String(cand.userId)} className="py-5 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                    <div className="space-y-2 max-w-3xl">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <p className="font-display text-base font-semibold text-[#1F2937]">{String(cand.fullName)}</p>
+                        <span className="font-mono-num text-[11px] text-[#6B7280]">{roleLabel(String(cand.role))}</span>
+                        <span className={`font-mono-num text-[11px] font-medium ${cand.approvalStatus === 'APPROVED' ? 'text-[#52796F]' : 'text-[#D97706]'}`}>
+                          · {String(cand.approvalStatus)}
+                        </span>
+                        <span className={`inline-flex items-center gap-1 text-xs font-semibold ${isEligible ? 'text-[#52796F]' : 'text-[#DC2626]'}`}>
+                          {isEligible ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                          {isEligible ? 'Eligible' : 'Ineligible'}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-[#6B7280]">
+                        {String(cand.designation || 'Trainer')} {cand.department ? `· ${String(cand.department)}` : ''} · {Number(cand.yearsExp || 0)} yrs exp · Library: <strong className="text-[#1F2937]">{Number(cand.libraryCount || 0)} items</strong> · Issues: <strong className="text-[#1F2937]">{iss.open} open</strong> / {iss.resolved} resolved
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div className="rounded bg-[#F9F8F6] px-3 py-2">
+                          <span className="font-semibold text-[#2F3E46]">Skills: </span>
+                          <span className="text-[#1F2937]">{((cand.skills as string[]) || []).join(', ') || 'None listed'}</span>
+                          {skillsRes && !skillsRes.satisfied && (
+                            <p className="mt-1 text-[#DC2626]">Missing: {skillsRes.missing.join(', ')}</p>
+                          )}
+                        </div>
+                        <div className="rounded bg-[#F9F8F6] px-3 py-2">
+                          <span className="font-semibold text-[#2F3E46]">Qualifications: </span>
+                          <span className="text-[#1F2937]">{((cand.qualifications as string[]) || []).join(', ') || 'None listed'}</span>
+                          {qualsRes && !qualsRes.satisfied && (
+                            <p className="mt-1 text-[#DC2626]">Missing: {qualsRes.missing.join(', ')}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {!isEligible && missingReasons.length > 0 && (
+                        <div className="rounded border border-[#DC2626]/25 bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+                          <strong>Why ineligible:</strong> {missingReasons.join(' · ')}
+                        </div>
+                      )}
+                      {isEligible && cand.approvalStatus !== 'APPROVED' && (
+                        <div className="rounded border border-[#D97706]/30 bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+                          Meets competency criteria, but account status is <strong>{String(cand.approvalStatus)}</strong>. Approve the trainer account in Users & Approvals before assignment.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap lg:flex-col items-stretch lg:items-end gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => inspectLibrary(String(cand.userId))}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#E3E0D8] bg-white px-3.5 py-2 text-xs font-medium text-[#2F3E46] hover:bg-[#F9F8F6]"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" /> View Trainer Library
+                      </button>
+
+                      {canAssign ? (
                         <button
-                          onClick={() => assign(String(req.id), String(cand.user_id), String(req.course_id))}
-                          className="rounded bg-[#52796F] px-3 py-1.5 font-medium text-white"
+                          type="button"
+                          onClick={() => recruitAndAssign(String(cand.userId), String(cand.fullName))}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#52796F] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#416159]"
                         >
-                          Select & Assign
+                          Select & Assign to Course
                         </button>
+                      ) : (
+                        <span className="text-right text-[11px] text-[#6B7280] px-1">
+                          {!isEligible ? 'Not selectable (ineligible)' : 'Not selectable (awaiting approval)'}
+                        </span>
                       )}
                     </div>
                   </div>
                 );
               })}
             </div>
-          </div>
-        );
-      })()}
+          )}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-dashed border-[#E3E0D8] bg-white p-8 text-center">
+          <p className="font-display text-base font-semibold text-[#2F3E46]">Ready to evaluate candidates</p>
+          <p className="mt-1 text-xs text-[#6B7280]">
+            Choose a trainer type in Step 1, then click <strong>Run Mapping</strong> on a competency criteria card or <strong>Review Pool</strong> on a recruitment requirement.
+          </p>
+        </div>
+      )}
 
-      <Modal open={Boolean(libPreview)} onClose={() => setLibPreview(null)} title={`Trainer Library — ${String(libPreview?.trainer?.full_name || '')}`}>
-        {libPreview && (libPreview.items.length === 0 ? (
-          <EmptyBlock title="Library empty" description="No resources uploaded by this trainer yet." />
-        ) : (
-          <div className="divide-y divide-[#E3E0D8] text-xs">
-            {libPreview.items.map((it) => (
-              <div key={String(it.id)} className="py-3">
-                <p className="font-mono-num text-[#6B7280]">{String(it.section).replace(/_/g, ' ')}</p>
-                <p className="font-medium text-sm text-[#1F2937]">{String(it.title)}</p>
-                <p className="text-[#6B7280]">{String(it.description)}</p>
+      {/* Read-Only Trainer Library Inspection Modal (ALL eligible & ineligible Creators & Mentors) */}
+      <Modal
+        open={Boolean(libPreview)}
+        onClose={() => setLibPreview(null)}
+        title={`Trainer Library (Read-Only) — ${String(libPreview?.trainer?.full_name || '')}`}
+        maxWidth="max-w-3xl"
+      >
+        {libPreview && (
+          <div className="space-y-4">
+            <div className="rounded-md bg-[#F9F8F6] px-4 py-3 text-xs text-[#6B7280] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-medium text-[#1F2937]">
+                  {roleLabel(String(libPreview.trainer.role))} · {String(libPreview.trainer.designation || 'Trainer')}
+                </p>
+                <p>{String(libPreview.trainer.email)} · Status: {String(libPreview.trainer.approval_status || 'N/A')}</p>
               </div>
-            ))}
+              <span className="font-mono-num text-[11px] text-[#2F3E46]">Admin Read-Only Inspection</span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {['ALL', ...libPreview.sections].map((sec) => {
+                const count = sec === 'ALL' ? libPreview.items.length : libPreview.items.filter((i) => i.section === sec).length;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setLibSection(sec)}
+                    className={`rounded border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap ${
+                      libSection === sec ? 'border-[#2F3E46] bg-[#2F3E46] text-white' : 'border-[#E3E0D8] bg-white text-[#6B7280]'
+                    }`}
+                  >
+                    {sec === 'ALL' ? `All (${count})` : `${sec.replace(/_/g, ' ')} (${count})`}
+                  </button>
+                );
+              })}
+            </div>
+
+            {libVisibleItems.length === 0 ? (
+              <EmptyBlock title="No resources in this section" description="This trainer has not added any items here yet." />
+            ) : (
+              <div className="divide-y divide-[#E3E0D8] text-xs max-h-96 overflow-y-auto pr-1">
+                {libVisibleItems.map((it) => (
+                  <div key={String(it.id)} className="py-3 space-y-1">
+                    <p className="font-mono-num text-[11px] text-[#6B7280]">
+                      {String(it.section).replace(/_/g, ' ')} · Uploaded {formatDate(String(it.uploaded_at))}
+                    </p>
+                    <p className="font-medium text-sm text-[#1F2937]">{String(it.title)}</p>
+                    {Boolean(it.description) && <p className="text-[#6B7280]">{String(it.description)}</p>}
+                    <div className="flex flex-wrap gap-4 pt-1">
+                      {Boolean(it.resource_url) && (
+                        <a href={String(it.resource_url)} target="_blank" rel="noreferrer" className="font-medium text-[#C05621] hover:underline">
+                          Open External Resource
+                        </a>
+                      )}
+                      {Boolean(it.stored_file) && (
+                        <a href={`/api/library/files/${String(it.id)}`} className="font-medium text-[#2F3E46] hover:underline">
+                          Download {String(it.original_name || 'file')}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        ))}
+        )}
       </Modal>
 
-      <Modal open={openCreate} onClose={() => setOpenCreate(false)} title="Create Recruitment Requirement">
-        <form onSubmit={createReq} className="space-y-3">
-          <input required placeholder="Requirement title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
-          <select value={form.courseId} onChange={(e) => setForm({ ...form, courseId: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm">
-            <option value="">Select target course…</option>
-            {courses.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.code)}: {String(c.title)}</option>)}
-          </select>
-          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm">
+      <Modal open={openCriteria} onClose={() => setOpenCriteria(false)} title="Define Competency Criteria">
+        <form onSubmit={createCriteria} className="space-y-3">
+          <input required placeholder="Criteria title" value={criteriaForm.title} onChange={(e) => setCriteriaForm({ ...criteriaForm, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+          <select value={criteriaForm.targetRole} onChange={(e) => setCriteriaForm({ ...criteriaForm, targetRole: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm">
+            <option value="BOTH">Both (Creator & Mentor)</option>
             <option value="COURSE_MENTOR">COURSE_MENTOR</option>
             <option value="COURSE_CREATOR">COURSE_CREATOR</option>
           </select>
-          <input required placeholder="Required skills (comma-separated)" value={form.skillsText} onChange={(e) => setForm({ ...form, skillsText: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
-          <input required placeholder="Qualifications (comma-separated)" value={form.qualsText} onChange={(e) => setForm({ ...form, qualsText: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
+          <div className="grid grid-cols-3 gap-2">
+            <select value={criteriaForm.skillsLogic} onChange={(e) => setCriteriaForm({ ...criteriaForm, skillsLogic: e.target.value })} className="rounded-md border border-[#E3E0D8] px-2 py-2 text-xs"><option value="AND">Skills AND</option><option value="OR">Skills OR</option></select>
+            <input required placeholder="Comma-separated skills" value={criteriaForm.skillsText} onChange={(e) => setCriteriaForm({ ...criteriaForm, skillsText: e.target.value })} className="col-span-2 rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <select value={criteriaForm.qualificationsLogic} onChange={(e) => setCriteriaForm({ ...criteriaForm, qualificationsLogic: e.target.value })} className="rounded-md border border-[#E3E0D8] px-2 py-2 text-xs"><option value="AND">Quals AND</option><option value="OR">Quals OR</option></select>
+            <input required placeholder="Comma-separated qualifications" value={criteriaForm.qualificationsText} onChange={(e) => setCriteriaForm({ ...criteriaForm, qualificationsText: e.target.value })} className="col-span-2 rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
+          </div>
+          <button type="submit" className="rounded-md bg-[#2F3E46] px-4 py-2 text-xs font-medium text-white">Save Criteria</button>
+        </form>
+      </Modal>
+
+      <Modal open={openReq} onClose={() => setOpenReq(false)} title="Create Recruitment Requirement">
+        <form onSubmit={createRequirement} className="space-y-3">
+          <input required placeholder="Requirement title" value={reqForm.title} onChange={(e) => setReqForm({ ...reqForm, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+          <select value={reqForm.courseId} onChange={(e) => setReqForm({ ...reqForm, courseId: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm">
+            <option value="">Select target course (optional)…</option>
+            {courses.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.code)}: {String(c.title)}</option>)}
+          </select>
+          <select value={reqForm.role} onChange={(e) => setReqForm({ ...reqForm, role: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm">
+            <option value="BOTH">Both (Creator & Mentor)</option>
+            <option value="COURSE_MENTOR">COURSE_MENTOR</option>
+            <option value="COURSE_CREATOR">COURSE_CREATOR</option>
+          </select>
+          <div className="grid grid-cols-3 gap-2">
+            <select value={reqForm.skillsLogic} onChange={(e) => setReqForm({ ...reqForm, skillsLogic: e.target.value })} className="rounded-md border border-[#E3E0D8] px-2 py-2 text-xs"><option value="AND">Skills AND</option><option value="OR">Skills OR</option></select>
+            <input required placeholder="Required skills (comma-separated)" value={reqForm.skillsText} onChange={(e) => setReqForm({ ...reqForm, skillsText: e.target.value })} className="col-span-2 rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <select value={reqForm.qualificationsLogic} onChange={(e) => setReqForm({ ...reqForm, qualificationsLogic: e.target.value })} className="rounded-md border border-[#E3E0D8] px-2 py-2 text-xs"><option value="AND">Quals AND</option><option value="OR">Quals OR</option></select>
+            <input required placeholder="Qualifications (comma-separated)" value={reqForm.qualsText} onChange={(e) => setReqForm({ ...reqForm, qualsText: e.target.value })} className="col-span-2 rounded-md border border-[#E3E0D8] px-3 py-2 text-xs" />
+          </div>
           <button type="submit" className="rounded-md bg-[#C05621] px-4 py-2 text-xs font-medium text-white">Create Requirement</button>
         </form>
       </Modal>
     </div>
   );
 };
+
+// Backwards-compatible export alias pointing to unified section
+export const AdminRecruitmentPage: React.FC = AdminCompetencyPage;
 
 export const AdminSettingsPage: React.FC = () => {
   const [sla, setSla] = useState<Record<string, number> | null>(null);

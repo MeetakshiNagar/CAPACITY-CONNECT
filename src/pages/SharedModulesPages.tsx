@@ -226,8 +226,8 @@ export const OpportunityHubPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Description</label>
-            <textarea required rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">Description (optional)</label>
+            <textarea rows={3} placeholder="Optional summary…" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -259,6 +259,8 @@ export const IssuesWorkspacePage: React.FC = () => {
   const canSeeAnalytics = !isTrainee;
 
   const [issues, setIssues] = useState<Array<Record<string, unknown>>>([]);
+  const [statusBreakdown, setStatusBreakdown] = useState<Record<string, { count: number; percent: number }>>({});
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'RESOLVED' | 'UNRESOLVED' | 'READDRESSAL_REQUIRED' | 'OPEN' | 'WAITING_FOR_RESPONSES' | 'ACTION_TAKEN'>('ALL');
   const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
   const [view, setView] = useState<'list' | 'overall' | 'monthly' | 'yearly' | 'courses'>('list');
   const [error, setError] = useState('');
@@ -268,8 +270,14 @@ export const IssuesWorkspacePage: React.FC = () => {
 
   const load = async () => {
     try {
-      const res = await apiFetch<{ issues: Array<Record<string, unknown>> }>('/api/issues');
+      const res = await apiFetch<{
+        issues: Array<Record<string, unknown>>;
+        statusBreakdown?: Record<string, { count: number; percent: number }>;
+      }>('/api/issues');
       setIssues(res.issues);
+      if (res.statusBreakdown) {
+        setStatusBreakdown(res.statusBreakdown);
+      }
       if (canSeeAnalytics) {
         const a = await apiFetch<Record<string, unknown>>('/api/issues/analytics');
         setAnalytics(a);
@@ -303,11 +311,21 @@ export const IssuesWorkspacePage: React.FC = () => {
 
   const castVote = async (issueId: string, voteYes: boolean) => {
     try {
-      const res = await apiFetch<{ status: string; Y: number; N: number; R: number }>(`/api/issues/${issueId}/vote`, {
+      const res = await apiFetch<{
+        status: string;
+        Y: number;
+        N: number;
+        R: number;
+        readdressalBlockedBy24h?: boolean;
+        readdressalRemainingHours?: number;
+      }>(`/api/issues/${issueId}/vote`, {
         method: 'POST',
         body: JSON.stringify({ voteYes }),
       });
-      setNotice(`Vote recorded (${res.Y}/${res.N} Yes, ${res.R}/${res.N} responded). Issue status: ${res.status}.`);
+      const waitNote = res.readdressalBlockedBy24h
+        ? ` Readdressal Required is gated until 24 hours elapse from creation (${res.readdressalRemainingHours}h remaining).`
+        : '';
+      setNotice(`Vote recorded (${res.Y}/${res.N} Yes, ${res.R}/${res.N} responded). Issue status: ${res.status}.${waitNote}`);
       load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to cast vote.');
@@ -350,37 +368,123 @@ export const IssuesWorkspacePage: React.FC = () => {
         </div>
       )}
 
-      {view === 'list' && (
-        issues.length === 0 ? (
-          <EmptyBlock title="No issues found" description={isTrainee ? 'Issues you report inside enrolled courses will appear here.' : 'No issues reported for your assigned courses.'} />
-        ) : (
+      {view === 'list' && (() => {
+        const total = issues.length;
+        const fallbackStat = (count: number) => ({
+          count,
+          percent: total > 0 ? Math.round((count / total) * 1000) / 10 : 0,
+        });
+        const statFor = (key: string, fallbackCount: number) =>
+          statusBreakdown[key] && typeof statusBreakdown[key].count === 'number'
+            ? statusBreakdown[key]
+            : fallbackStat(fallbackCount);
+
+        const filterDefs: Array<{
+          key: typeof statusFilter;
+          label: string;
+          stat: { count: number; percent: number };
+        }> = [
+          { key: 'ALL', label: 'All', stat: { count: total, percent: total > 0 ? 100 : 0 } },
+          { key: 'RESOLVED', label: 'Resolved', stat: statFor('RESOLVED', issues.filter((i) => i.status === 'RESOLVED').length) },
+          { key: 'UNRESOLVED', label: 'Unresolved', stat: statFor('UNRESOLVED', issues.filter((i) => i.status !== 'RESOLVED').length) },
+          { key: 'READDRESSAL_REQUIRED', label: 'Readdressal Required', stat: statFor('READDRESSAL_REQUIRED', issues.filter((i) => i.status === 'READDRESSAL_REQUIRED').length) },
+          { key: 'OPEN', label: 'Open', stat: statFor('OPEN', issues.filter((i) => i.status === 'OPEN').length) },
+          { key: 'WAITING_FOR_RESPONSES', label: 'Waiting for Responses', stat: statFor('WAITING_FOR_RESPONSES', issues.filter((i) => i.status === 'WAITING_FOR_RESPONSES').length) },
+          { key: 'ACTION_TAKEN', label: 'Action Taken', stat: statFor('ACTION_TAKEN', issues.filter((i) => Number(i.actionCount || ((i.actions as unknown[])?.length ?? 0)) > 0 && i.status !== 'RESOLVED').length) },
+        ];
+
+        const filteredIssues = issues.filter((iss) => {
+          const st = String(iss.status);
+          const actionCount = Number(iss.actionCount ?? ((iss.actions as unknown[])?.length ?? 0));
+          switch (statusFilter) {
+            case 'RESOLVED':
+              return st === 'RESOLVED';
+            case 'UNRESOLVED':
+              return st !== 'RESOLVED';
+            case 'READDRESSAL_REQUIRED':
+              return st === 'READDRESSAL_REQUIRED';
+            case 'OPEN':
+              return st === 'OPEN';
+            case 'WAITING_FOR_RESPONSES':
+              return st === 'WAITING_FOR_RESPONSES';
+            case 'ACTION_TAKEN':
+              return actionCount > 0 && st !== 'RESOLVED';
+            default:
+              return true;
+          }
+        });
+
+        return (
           <div className="space-y-4">
-            {issues.map((iss) => {
-              const reports = (iss.reports as Array<Record<string, unknown>>) || [];
-              const actions = (iss.actions as Array<Record<string, unknown>>) || [];
-              return (
-                <div key={String(iss.id)} className="rounded-lg border border-[#E3E0D8] bg-white p-6 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                    <div>
-                      <p className="font-mono-num text-xs text-[#6B7280]">
-                        {String(iss.course_code)} · {String(iss.content_type)} · {String(iss.category)} · Severity: <strong className="text-[#1F2937]">{String(iss.severity)}</strong> ({Number(iss.reportCount)} reports)
-                      </p>
-                      <h3 className="mt-1 font-display text-lg font-semibold text-[#1F2937]">{String(iss.content_title)}</h3>
-                      <p className="mt-1 text-xs font-medium text-[#2F3E46]">
-                        Status: {String(iss.status)} · Votes: {Number(iss.yesVotes)} Yes / {Number(iss.totalResponses)} responded of {Number(iss.reportCount)} reporters
-                      </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              {filterDefs.map((f) => {
+                const active = statusFilter === f.key;
+                return (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setStatusFilter(f.key)}
+                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                      active
+                        ? 'border-[#2F3E46] bg-[#2F3E46] text-white'
+                        : 'border-[#E3E0D8] bg-white text-[#1F2937] hover:border-[#2F3E46]/40'
+                    }`}
+                  >
+                    <p className={`text-[11px] font-medium leading-tight ${active ? 'text-white/85' : 'text-[#6B7280]'}`}>
+                      {f.label}
+                    </p>
+                    <div className="mt-1 flex items-baseline justify-between gap-1 font-mono-num">
+                      <span className="text-lg font-semibold">{f.stat.count}</span>
+                      <span className={`text-[11px] ${active ? 'text-white/80' : 'text-[#6B7280]'}`}>{f.stat.percent}%</span>
                     </div>
-                    <div className="text-left sm:text-right font-mono-num text-xs">
-                      {iss.status === 'RESOLVED' ? (
-                        <span className="font-semibold text-[#52796F]">Resolved</span>
-                      ) : iss.isOverdue ? (
-                        <span className="font-semibold text-[#DC2626]">Overdue by {Math.abs(Number(iss.slaRemainingHours))}h</span>
-                      ) : (
-                        <span className="text-[#D97706]">{Number(iss.slaRemainingHours)}h remaining in SLA</span>
-                      )}
-                      {Boolean(iss.escalated) && <p className="text-[#DC2626] mt-0.5">Escalated to Admin</p>}
-                    </div>
-                  </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredIssues.length === 0 ? (
+              <EmptyBlock
+                title={total === 0 ? 'No issues found' : `No issues in "${filterDefs.find((f) => f.key === statusFilter)?.label}"`}
+                description={
+                  total === 0
+                    ? (isTrainee ? 'Issues you report inside enrolled courses will appear here.' : 'No issues reported for your assigned courses.')
+                    : 'Choose another status filter above to view existing issues.'
+                }
+              />
+            ) : (
+              <div className="space-y-4">
+                {filteredIssues.map((iss) => {
+                  const reports = (iss.reports as Array<Record<string, unknown>>) || [];
+                  const actions = (iss.actions as Array<Record<string, unknown>>) || [];
+                  const waiting24h = iss.status !== 'RESOLVED' && iss.status !== 'READDRESSAL_REQUIRED' && iss.readdressalUnlocked === false;
+                  return (
+                    <div key={String(iss.id)} className="rounded-lg border border-[#E3E0D8] bg-white p-6 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                        <div>
+                          <p className="font-mono-num text-xs text-[#6B7280]">
+                            {String(iss.course_code)} · {String(iss.content_type)} · {String(iss.category)} · Severity: <strong className="text-[#1F2937]">{String(iss.severity)}</strong> ({Number(iss.reportCount)} reports)
+                          </p>
+                          <h3 className="mt-1 font-display text-lg font-semibold text-[#1F2937]">{String(iss.content_title)}</h3>
+                          <p className="mt-1 text-xs font-medium text-[#2F3E46]">
+                            Status: {String(iss.status).replace(/_/g, ' ')} · Votes: {Number(iss.yesVotes)} Yes / {Number(iss.totalResponses)} responded of {Number(iss.reportCount)} reporters
+                          </p>
+                          {waiting24h && (
+                            <p className="mt-1 text-xs text-[#D97706]">
+                              24h readdressal gate active · {Number(iss.readdressalRemainingHours)}h remaining before Readdressal Required can trigger (reported {formatDateTime(String(iss.created_at))})
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-left sm:text-right font-mono-num text-xs">
+                          {iss.status === 'RESOLVED' ? (
+                            <span className="font-semibold text-[#52796F]">Resolved</span>
+                          ) : iss.isOverdue ? (
+                            <span className="font-semibold text-[#DC2626]">Overdue by {Math.abs(Number(iss.slaRemainingHours))}h</span>
+                          ) : (
+                            <span className="text-[#D97706]">{Number(iss.slaRemainingHours)}h remaining in SLA</span>
+                          )}
+                          {Boolean(iss.escalated) && <p className="text-[#DC2626] mt-0.5">Escalated to Admin</p>}
+                        </div>
+                      </div>
 
                   <div className="border-t border-[#E3E0D8] pt-3 space-y-2">
                     <p className="text-xs font-semibold text-[#2F3E46]">Individual Reports</p>
@@ -434,10 +538,12 @@ export const IssuesWorkspacePage: React.FC = () => {
                   </div>
                 </div>
               );
-            })}
+                })}
+              </div>
+            )}
           </div>
-        )
-      )}
+        );
+      })()}
 
       {view === 'overall' && overall && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -528,11 +634,10 @@ export const IssuesWorkspacePage: React.FC = () => {
         <form onSubmit={recordAction} className="space-y-4">
           <p className="text-xs text-[#6B7280]">Original reporters will be notified to cast Yes/No verification votes.</p>
           <textarea
-            required
             rows={4}
             value={actionDesc}
             onChange={(e) => setActionDesc(e.target.value)}
-            placeholder="Describe the fix applied…"
+            placeholder="Describe the fix applied (optional)…"
             className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm"
           />
           <div className="flex justify-end gap-2">
@@ -674,8 +779,8 @@ export const TrainerLibraryPage: React.FC = () => {
             <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Description</label>
-            <textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">Description (optional)</label>
+            <textarea rows={3} placeholder="Optional summary…" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Resource Link (optional)</label>

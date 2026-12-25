@@ -16,9 +16,12 @@ import {
 } from '../middleware/auth.ts';
 import {
   classifyIssueSeverity,
+  computeIssueStatusBreakdown,
   evaluateIssueResolution,
   generateCertificateHash,
+  getReaddressalGateInfo,
   getSlaHoursForSeverity,
+  READDRESSAL_WAIT_HOURS,
   sanitizeSafeHttpUrl,
 } from '../services/domainLogic.ts';
 import {
@@ -278,23 +281,36 @@ router.get('/issues', requireAuth, (req: AuthRequest, res) => {
     const myVote = votes.find((v) => v.reporter_id === req.user!.id);
     const isReporter = reports.some((r) => r.reporter_id === req.user!.id);
 
+    const gate = getReaddressalGateInfo(String(issue.created_at), nowMs, READDRESSAL_WAIT_HOURS);
+
     return {
       ...issue,
+      status: String(issue.status),
       reportCount: N,
       yesVotes: Y,
       totalResponses: R,
+      actionCount: actions.length,
       requiredYesPercent: cfg.required_yes_percent,
       minResponsePercent: cfg.min_response_percent,
       slaRemainingHours: Math.round((slaRemainingMs / 3600000) * 10) / 10,
       isOverdue: issue.status !== 'RESOLVED' && slaRemainingMs < 0,
       isOriginalReporter: isReporter,
       myVote: myVote ? Boolean(myVote.vote_yes) : null,
+      readdressalElapsedHours: gate.elapsedHours,
+      readdressalRemainingHours: gate.remainingHours,
+      readdressalUnlocked: gate.readdressalUnlocked,
+      readdressalEligibleAt: gate.readdressalEligibleAt,
+      readdressalWaitHours: READDRESSAL_WAIT_HOURS,
       reports,
       actions,
     };
   });
 
-  res.json({ issues: enriched, config: cfg });
+  const statusBreakdown = computeIssueStatusBreakdown(
+    enriched.map((i) => ({ status: String(i.status), actionCount: Number(i.actionCount) }))
+  );
+
+  res.json({ issues: enriched, config: cfg, statusBreakdown });
 });
 
 router.post('/issues/:id/action', requireAuth, requireRole('COURSE_CREATOR', 'COURSE_MENTOR'), (req: AuthRequest, res) => {
@@ -310,10 +326,6 @@ router.post('/issues/:id/action', requireAuth, requireRole('COURSE_CREATOR', 'CO
     return;
   }
   const description = String(req.body?.description || '').trim();
-  if (description.length < 5) {
-    res.status(400).json({ error: 'Please describe the corrective action taken.' });
-    return;
-  }
 
   const ts = nowIso();
   withTransaction(() => {
@@ -341,7 +353,7 @@ router.post('/issues/:id/action', requireAuth, requireRole('COURSE_CREATOR', 'CO
 
 router.post('/issues/:id/vote', requireAuth, requireRole('TRAINEE'), (req: AuthRequest, res) => {
   const issueId = String(req.params.id);
-  const issue = db.prepare(`SELECT * FROM issues WHERE id = ?`).get(issueId) as { id: string; status: string } | undefined;
+  const issue = db.prepare(`SELECT * FROM issues WHERE id = ?`).get(issueId) as { id: string; status: string; created_at: string } | undefined;
   if (!issue) {
     res.status(404).json({ error: 'Issue not found.' });
     return;
@@ -357,7 +369,8 @@ router.post('/issues/:id/vote', requireAuth, requireRole('TRAINEE'), (req: AuthR
   }
 
   const cfg = getSlaConfig();
-  const ts = nowIso();
+  const nowMs = Date.now();
+  const ts = new Date(nowMs).toISOString();
   db.prepare(`INSERT OR REPLACE INTO issue_votes (id, issue_id, reporter_id, vote_yes, voted_at) VALUES (?, ?, ?, ?, ?)`).run(
     uid('iv'), issueId, req.user!.id, req.body.voteYes ? 1 : 0, ts
   );
@@ -366,11 +379,36 @@ router.post('/issues/:id/vote', requireAuth, requireRole('TRAINEE'), (req: AuthR
   const Y = (db.prepare(`SELECT COUNT(*) AS cnt FROM issue_votes WHERE issue_id = ? AND vote_yes = 1`).get(issueId) as { cnt: number }).cnt;
   const R = (db.prepare(`SELECT COUNT(*) AS cnt FROM issue_votes WHERE issue_id = ?`).get(issueId) as { cnt: number }).cnt;
 
-  // EXACT integer/rational comparison!
-  const nextStatus = evaluateIssueResolution(N, Y, R, cfg.required_yes_percent, cfg.min_response_percent);
+  // Enforce 24-hour minimum elapsed time from original issue.created_at before READDRESSAL_REQUIRED.
+  const gate = getReaddressalGateInfo(issue.created_at, nowMs, READDRESSAL_WAIT_HOURS);
+  const wouldEnterReaddressalWithoutWait =
+    evaluateIssueResolution(N, Y, R, cfg.required_yes_percent, cfg.min_response_percent, READDRESSAL_WAIT_HOURS, READDRESSAL_WAIT_HOURS) === 'READDRESSAL_REQUIRED';
+  const nextStatus = evaluateIssueResolution(
+    N,
+    Y,
+    R,
+    cfg.required_yes_percent,
+    cfg.min_response_percent,
+    gate.elapsedHours,
+    READDRESSAL_WAIT_HOURS
+  );
+  const readdressalBlockedBy24h = wouldEnterReaddressalWithoutWait && !gate.readdressalUnlocked && nextStatus !== 'RESOLVED';
+
   db.prepare(`UPDATE issues SET status = ?, updated_at = ? WHERE id = ?`).run(nextStatus, ts, issueId);
 
-  res.json({ ok: true, status: nextStatus, N, Y, R, requiredYesPercent: cfg.required_yes_percent, minResponsePercent: cfg.min_response_percent });
+  res.json({
+    ok: true,
+    status: nextStatus,
+    N,
+    Y,
+    R,
+    requiredYesPercent: cfg.required_yes_percent,
+    minResponsePercent: cfg.min_response_percent,
+    readdressalUnlocked: gate.readdressalUnlocked,
+    readdressalRemainingHours: gate.remainingHours,
+    readdressalEligibleAt: gate.readdressalEligibleAt,
+    readdressalBlockedBy24h,
+  });
 });
 
 // Issue Status Dashboard Analytics (Section 16 — objective separate metrics, NO composite quality score)
@@ -471,7 +509,7 @@ router.get('/opportunities', requireAuth, (req: AuthRequest, res) => {
 
 const opportunitySchema = z.object({
   title: z.string().min(4).max(180),
-  description: z.string().min(10).max(2000),
+  description: z.string().max(2000).optional().default(''),
   category: z.enum(['CONTESTS', 'EXAMINATIONS', 'SCHOLARSHIPS']),
   organization: z.string().min(2).max(140),
   deadlineAt: z.string().nullable().optional(),
@@ -482,7 +520,7 @@ const opportunitySchema = z.object({
 router.post('/opportunities', requireAuth, requireRole('OPPORTUNITY_CURATOR'), (req: AuthRequest, res) => {
   const parsed = opportunitySchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Provide valid opportunity title, description, category, organization, and URL.' });
+    res.status(400).json({ error: 'Provide valid opportunity title, category, organization, and URL.' });
     return;
   }
   const safeUrl = sanitizeSafeHttpUrl(parsed.data.linkUrl);
@@ -518,7 +556,7 @@ router.patch('/opportunities/:id', requireAuth, requireRole('OPPORTUNITY_CURATOR
     WHERE id = ?
   `).run(
     String(parsed.data.title ?? existing.title),
-    String(parsed.data.description ?? existing.description),
+    parsed.data.description !== undefined ? parsed.data.description.trim() : String(existing.description),
     String(parsed.data.category ?? existing.category),
     String(parsed.data.organization ?? existing.organization),
     parsed.data.deadlineAt !== undefined ? (parsed.data.deadlineAt ?? null) : (existing.deadline_at ? String(existing.deadline_at) : null),

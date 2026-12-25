@@ -189,17 +189,22 @@ router.delete('/library/items/:id', requireAuth, requireRole('COURSE_CREATOR', '
   res.json({ ok: true });
 });
 
-// Admin can view Trainer Libraries for recruitment & monitoring
+// Admin can view Trainer Libraries (read-only) for BOTH eligible & ineligible creators and mentors
 router.get('/library/trainer/:trainerUserId', requireAuth, requireRole('ADMIN'), (req: AuthRequest, res) => {
   const userId = String(req.params.trainerUserId);
-  const trainer = db.prepare(`SELECT id, full_name, email, role FROM users WHERE id = ? AND role IN ('COURSE_CREATOR','COURSE_MENTOR')`).get(userId);
+  const trainer = db.prepare(`
+    SELECT u.id, u.full_name, u.email, u.role, tp.designation, tp.department, tp.approval_status, tp.years_exp
+    FROM users u
+    LEFT JOIN trainer_profiles tp ON tp.user_id = u.id
+    WHERE u.id = ? AND u.role IN ('COURSE_CREATOR','COURSE_MENTOR')
+  `).get(userId);
   if (!trainer) {
     res.status(404).json({ error: 'Trainer not found.' });
     return;
   }
   const lib = db.prepare(`SELECT id FROM trainer_libraries WHERE trainer_id = ?`).get(userId) as { id: string } | undefined;
   const items = lib ? db.prepare(`SELECT * FROM trainer_library_items WHERE library_id = ? ORDER BY section, updated_at DESC`).all(lib.id) : [];
-  res.json({ trainer, sections: LIBRARY_SECTIONS, items });
+  res.json({ trainer, sections: LIBRARY_SECTIONS, items, readOnly: true });
 });
 
 router.get('/library/files/:itemId', requireAuth, requireRole('COURSE_CREATOR', 'COURSE_MENTOR', 'ADMIN'), (req: AuthRequest, res) => {
@@ -238,6 +243,7 @@ router.get('/admin/overview', requireAuth, requireRole('ADMIN'), (_req, res) => 
     creators: (db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'COURSE_CREATOR'`).get() as { c: number }).c,
     mentors: (db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'COURSE_MENTOR'`).get() as { c: number }).c,
     curators: (db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'OPPORTUNITY_CURATOR'`).get() as { c: number }).c,
+    admins: (db.prepare(`SELECT COUNT(*) AS c FROM users WHERE role = 'ADMIN'`).get() as { c: number }).c,
     pendingTrainers: (db.prepare(`SELECT COUNT(*) AS c FROM trainer_profiles WHERE approval_status = 'PENDING'`).get() as { c: number }).c,
     publishedCourses: (db.prepare(`SELECT COUNT(*) AS c FROM courses WHERE status = 'PUBLISHED'`).get() as { c: number }).c,
     archivedCourses: (db.prepare(`SELECT COUNT(*) AS c FROM courses WHERE status = 'ARCHIVED'`).get() as { c: number }).c,
@@ -252,7 +258,7 @@ router.get('/admin/overview', requireAuth, requireRole('ADMIN'), (_req, res) => 
     { role: 'Course Creators', count: counts.creators },
     { role: 'Course Mentors', count: counts.mentors },
     { role: 'Curators', count: counts.curators },
-    { role: 'Admin', count: 1 },
+    { role: 'Admin', count: counts.admins },
   ];
   res.json({ counts, roleDistribution });
 });
@@ -322,9 +328,31 @@ router.get('/admin/competency-criteria', requireAuth, requireRole('ADMIN'), (_re
   res.json({ criteria: rows });
 });
 
+function buildIneligibilityReasons(params: {
+  skillsResult: { satisfied: boolean; matched: string[]; missing: string[] };
+  qualificationsResult: { satisfied: boolean; matched: string[]; missing: string[] };
+  skillsLogic: 'AND' | 'OR';
+  qualificationsLogic: 'AND' | 'OR';
+  approvalStatus?: string;
+}): string[] {
+  const reasons: string[] = [];
+  if (!params.skillsResult.satisfied) {
+    const modeNote = params.skillsLogic === 'OR' ? 'any one of' : 'all required';
+    reasons.push(`Missing skills (${modeNote}): ${params.skillsResult.missing.join(', ')}`);
+  }
+  if (!params.qualificationsResult.satisfied) {
+    const modeNote = params.qualificationsLogic === 'OR' ? 'any one of' : 'all required';
+    reasons.push(`Missing qualifications (${modeNote}): ${params.qualificationsResult.missing.join(', ')}`);
+  }
+  if (params.approvalStatus && params.approvalStatus !== 'APPROVED') {
+    reasons.push(`Account approval status is ${params.approvalStatus} (must be APPROVED for assignment)`);
+  }
+  return reasons;
+}
+
 router.post('/admin/competency-criteria', requireAuth, requireRole('ADMIN'), (req: AuthRequest, res) => {
   const parsed = z.object({
-    targetRole: z.enum(['COURSE_CREATOR', 'COURSE_MENTOR']),
+    targetRole: z.enum(['COURSE_CREATOR', 'COURSE_MENTOR', 'BOTH']),
     title: z.string().min(3).max(160),
     skillsLogic: z.enum(['AND', 'OR']),
     skills: z.array(z.string().min(1)),
@@ -353,9 +381,15 @@ router.get('/admin/competency-criteria/:id/evaluate', requireAuth, requireRole('
   const requiredQualifications = JSON.parse(String(row.qualifications_json)) as string[];
   const skillsLogic = String(row.skills_logic) as 'AND' | 'OR';
   const qualificationsLogic = String(row.qualifications_logic) as 'AND' | 'OR';
-  const targetRole = String(row.target_role);
+  const rawRoleFilter = String(req.query.roleFilter || row.target_role || 'BOTH').toUpperCase();
+  const roleFilter =
+    rawRoleFilter === 'COURSE_CREATOR' || rawRoleFilter === 'COURSE_MENTOR' || rawRoleFilter === 'BOTH'
+      ? rawRoleFilter
+      : 'BOTH';
 
-  const trainers = getTrainerDetailsList().filter((t) => t.role === targetRole);
+  const trainers = getTrainerDetailsList().filter((t) =>
+    roleFilter === 'BOTH' ? true : t.role === roleFilter
+  );
   const results = trainers.map((t) => {
     const evalRes = evaluateCompetencyEligibility({
       candidateSkills: t.skills,
@@ -365,22 +399,46 @@ router.get('/admin/competency-criteria/:id/evaluate', requireAuth, requireRole('
       requiredQualifications,
       qualificationsLogic,
     });
+    const missingCriteriaReasons = buildIneligibilityReasons({
+      skillsResult: evalRes.skillsResult,
+      qualificationsResult: evalRes.qualificationsResult,
+      skillsLogic,
+      qualificationsLogic,
+    });
+    const ineligibilityReasons = buildIneligibilityReasons({
+      skillsResult: evalRes.skillsResult,
+      qualificationsResult: evalRes.qualificationsResult,
+      skillsLogic,
+      qualificationsLogic,
+      approvalStatus: t.approval_status,
+    });
     return {
       userId: t.user_id,
       trainerId: t.trainer_id,
+      role: t.role,
       fullName: t.full_name,
       email: t.email,
       designation: t.designation,
+      department: t.department,
+      yearsExp: t.years_exp,
       approvalStatus: t.approval_status,
       skills: t.skills,
       qualifications: t.qualifications,
+      libraryCount: t.libraryCount,
+      issueStatus: t.issueStatus,
       ...evalRes,
+      missingCriteriaReasons,
+      ineligibilityReasons,
+      canAssign: evalRes.eligible && t.approval_status === 'APPROVED',
     };
   });
 
   const qualifyingCount = results.filter((r) => r.eligible).length;
+  const ineligibleCount = results.length - qualifyingCount;
   res.json({
     criteria: { ...row, skills: requiredSkills, qualifications: requiredQualifications },
+    roleFilter,
+    counts: { total: results.length, eligible: qualifyingCount, ineligible: ineligibleCount },
     qualifyingCount,
     warning:
       qualifyingCount === 0
@@ -388,6 +446,81 @@ router.get('/admin/competency-criteria/:id/evaluate', requireAuth, requireRole('
         : null,
     results,
   });
+});
+
+// Direct recruitment assignment using a Competency Criteria definition (strictly enforces role, approval & eligibility!)
+router.post('/admin/competency-criteria/:id/assign', requireAuth, requireRole('ADMIN'), (req: AuthRequest, res) => {
+  const row = db.prepare(`SELECT * FROM competency_criteria WHERE id = ?`).get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!row) {
+    res.status(404).json({ error: 'Competency criteria not found.' });
+    return;
+  }
+  const trainerUserId = String(req.body?.trainerUserId || '');
+  const courseId = String(req.body?.courseId || '');
+  const rawRoleFilter = String(req.body?.roleFilter || row.target_role || 'BOTH').toUpperCase();
+  if (!trainerUserId || !courseId) {
+    res.status(400).json({ error: 'trainerUserId and courseId are required.' });
+    return;
+  }
+  const trainer = getTrainerDetailsList().find((t) => t.user_id === trainerUserId);
+  if (!trainer) {
+    res.status(404).json({ error: 'Trainer account not found.' });
+    return;
+  }
+  if (rawRoleFilter !== 'BOTH' && trainer.role !== rawRoleFilter) {
+    res.status(400).json({ error: `Trainer role (${trainer.role}) does not match selected trainer type (${rawRoleFilter}).` });
+    return;
+  }
+  if (trainer.approval_status !== 'APPROVED') {
+    res.status(400).json({ error: 'Only approved trainer accounts may be assigned.' });
+    return;
+  }
+
+  const requiredSkills = JSON.parse(String(row.skills_json)) as string[];
+  const requiredQualifications = JSON.parse(String(row.qualifications_json)) as string[];
+  const skillsLogic = String(row.skills_logic) as 'AND' | 'OR';
+  const qualificationsLogic = String(row.qualifications_logic) as 'AND' | 'OR';
+  const match = evaluateCompetencyEligibility({
+    candidateSkills: trainer.skills,
+    candidateQualifications: trainer.qualifications,
+    requiredSkills,
+    skillsLogic,
+    requiredQualifications,
+    qualificationsLogic,
+  });
+  if (!match.eligible) {
+    const reasons = buildIneligibilityReasons({
+      skillsResult: match.skillsResult,
+      qualificationsResult: match.qualificationsResult,
+      skillsLogic,
+      qualificationsLogic,
+    });
+    res.status(400).json({ error: `Ineligible candidate cannot be recruited. ${reasons.join(' · ')}` });
+    return;
+  }
+
+  const course = db.prepare(`SELECT id, title FROM courses WHERE id = ?`).get(courseId) as { id: string; title: string } | undefined;
+  if (!course) {
+    res.status(404).json({ error: 'Course not found.' });
+    return;
+  }
+
+  withTransaction(() => {
+    if (trainer.role === 'COURSE_MENTOR') {
+      db.prepare(`INSERT OR IGNORE INTO course_mentor_assignments (id, course_id, mentor_id, assigned_at) VALUES (?, ?, ?, ?)`).run(uid('ma'), courseId, trainerUserId, nowIso());
+    } else {
+      db.prepare(`INSERT OR IGNORE INTO course_creator_assignments (id, course_id, creator_id, assigned_at) VALUES (?, ?, ?, ?)`).run(uid('ca'), courseId, trainerUserId, nowIso());
+    }
+    createNotification({
+      userId: trainerUserId,
+      title: `Recruited & Assigned: ${course.title}`,
+      message: `Admin selected and assigned you (${String(trainer.role)}) via competency evaluation "${String(row.title)}".`,
+      type: 'RECRUITMENT_ASSIGNMENT',
+      linkUrl: trainer.role === 'COURSE_MENTOR' ? `/mentor/course/${courseId}` : `/creator/course/${courseId}`,
+    });
+  });
+
+  res.json({ ok: true, assignedRole: trainer.role, courseTitle: course.title });
 });
 
 // ========================
@@ -447,24 +580,43 @@ router.get('/admin/recruitment/:id/candidates', requireAuth, requireRole('ADMIN'
   const candidates = getTrainerDetailsList()
     .filter((t) => rolesNeeded.includes(String(t.role)))
     .map((t) => {
+      const skillsLogic = String(reqRow.skills_logic) as 'AND' | 'OR';
+      const qualificationsLogic = String(reqRow.qualifications_logic) as 'AND' | 'OR';
       const match = evaluateCompetencyEligibility({
         candidateSkills: t.skills,
         candidateQualifications: t.qualifications,
         requiredSkills,
-        skillsLogic: String(reqRow.skills_logic) as 'AND' | 'OR',
+        skillsLogic,
         requiredQualifications,
-        qualificationsLogic: String(reqRow.qualifications_logic) as 'AND' | 'OR',
+        qualificationsLogic,
+      });
+      const missingCriteriaReasons = buildIneligibilityReasons({
+        skillsResult: match.skillsResult,
+        qualificationsResult: match.qualificationsResult,
+        skillsLogic,
+        qualificationsLogic,
+      });
+      const ineligibilityReasons = buildIneligibilityReasons({
+        skillsResult: match.skillsResult,
+        qualificationsResult: match.qualificationsResult,
+        skillsLogic,
+        qualificationsLogic,
+        approvalStatus: t.approval_status,
       });
       return {
         ...t,
         ...match,
+        missingCriteriaReasons,
+        ineligibilityReasons,
         canAssign: match.eligible && t.approval_status === 'APPROVED',
       };
     });
 
+  const eligibleCount = candidates.filter((c) => c.eligible).length;
   const eligibleApprovedCount = candidates.filter((c) => c.canAssign).length;
   res.json({
     requirement: { ...reqRow, rolesNeeded, skills: requiredSkills, qualifications: requiredQualifications },
+    counts: { total: candidates.length, eligible: eligibleCount, ineligible: candidates.length - eligibleCount },
     eligibleApprovedCount,
     warning: eligibleApprovedCount === 0 ? 'No approved trainers currently meet all role-specific criteria.' : null,
     candidates,
@@ -488,8 +640,35 @@ router.post('/admin/recruitment/:id/assign', requireAuth, requireRole('ADMIN'), 
     res.status(404).json({ error: 'Trainer account not found.' });
     return;
   }
+  const rolesNeeded = JSON.parse(String(reqRow.roles_needed)) as string[];
+  if (!rolesNeeded.includes(String(trainer.role))) {
+    res.status(400).json({ error: `Trainer role (${String(trainer.role)}) is not permitted for this requirement (${rolesNeeded.join(', ')}).` });
+    return;
+  }
   if (trainer.approval_status !== 'APPROVED') {
     res.status(400).json({ error: 'Only approved trainer accounts may be assigned.' });
+    return;
+  }
+  const requiredSkills = JSON.parse(String(reqRow.skills_json)) as string[];
+  const requiredQualifications = JSON.parse(String(reqRow.qualifications_json)) as string[];
+  const skillsLogic = String(reqRow.skills_logic) as 'AND' | 'OR';
+  const qualificationsLogic = String(reqRow.qualifications_logic) as 'AND' | 'OR';
+  const match = evaluateCompetencyEligibility({
+    candidateSkills: trainer.skills,
+    candidateQualifications: trainer.qualifications,
+    requiredSkills,
+    skillsLogic,
+    requiredQualifications,
+    qualificationsLogic,
+  });
+  if (!match.eligible) {
+    const reasons = buildIneligibilityReasons({
+      skillsResult: match.skillsResult,
+      qualificationsResult: match.qualificationsResult,
+      skillsLogic,
+      qualificationsLogic,
+    });
+    res.status(400).json({ error: `Ineligible candidate cannot be assigned. ${reasons.join(' · ')}` });
     return;
   }
 

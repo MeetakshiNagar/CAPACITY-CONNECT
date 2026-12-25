@@ -327,7 +327,7 @@ router.get('/:id/details', attachOptionalUser, (req: AuthRequest, res) => {
 const createCourseSchema = z.object({
   code: z.string().min(2).max(24),
   title: z.string().min(4).max(160),
-  description: z.string().min(10).max(2000),
+  description: z.string().max(2000).optional().default(''),
   category: z.string().min(2).max(80),
   difficulty: z.enum(['Foundational', 'Intermediate', 'Advanced']),
   objectives: z.string().min(5).max(1500),
@@ -372,7 +372,7 @@ router.post('/', requireAuth, requireRole('COURSE_CREATOR'), (req: AuthRequest, 
 // COURSE CREATOR ONLY: Edit course metadata, gate passing criteria, certificate mode (applies ONLY to future completions!)
 const updateCourseSchema = z.object({
   title: z.string().min(4).max(160).optional(),
-  description: z.string().min(10).max(2000).optional(),
+  description: z.string().max(2000).optional(),
   category: z.string().min(2).max(80).optional(),
   difficulty: z.enum(['Foundational', 'Intermediate', 'Advanced']).optional(),
   objectives: z.string().min(5).max(1500).optional(),
@@ -409,7 +409,7 @@ router.patch('/:id', requireAuth, requireRole('COURSE_CREATOR'), (req: AuthReque
     WHERE id = ?
   `).run(
     String(parsed.data.title ?? current.title),
-    String(parsed.data.description ?? current.description),
+    parsed.data.description !== undefined ? parsed.data.description.trim() : String(current.description),
     String(parsed.data.category ?? current.category),
     String(parsed.data.difficulty ?? current.difficulty),
     String(parsed.data.objectives ?? current.objectives),
@@ -534,12 +534,12 @@ router.post('/:id/modules', requireAuth, requireRole('COURSE_MENTOR'), (req: Aut
   }
   const schema = z.object({
     title: z.string().min(3).max(160),
-    description: z.string().min(5).max(1500),
+    description: z.string().max(1500).optional().default(''),
     objectives: z.string().min(5).max(1200),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Provide valid module title, description, and learning objectives.' });
+    res.status(400).json({ error: 'Provide valid module title and learning objectives.' });
     return;
   }
 
@@ -674,7 +674,7 @@ router.post('/modules/:moduleId/exercises', requireAuth, requireRole('COURSE_MEN
   }
   const parsed = z.object({
     title: z.string().min(3),
-    description: z.string().default(''),
+    description: z.string().max(2000).optional().default(''),
     deadlineEnabled: z.boolean().default(false),
     deadlineAt: z.string().nullable().optional(),
     questions: z.array(questionSchema).min(1),
@@ -713,7 +713,7 @@ router.post('/modules/:moduleId/tests', requireAuth, requireRole('COURSE_MENTOR'
   }
   const parsed = z.object({
     title: z.string().min(3),
-    description: z.string().default(''),
+    description: z.string().max(2000).optional().default(''),
     timeLimitMin: z.number().int().min(1).max(240).default(15),
     isGate: z.boolean().default(false),
     deadlineEnabled: z.boolean().default(false),

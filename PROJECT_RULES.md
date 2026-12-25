@@ -39,3 +39,11 @@ Do not implement Student Groups, Rewards, Mentor Triage Queue, or Immutable Audi
 - Main text: `#1F2937` · Secondary text: `#6B7280`
 - Warning: `#D97706` · Error: `#DC2626`
 - Responsive desktop/tablet/mobile layouts with zero placeholder views.
+
+## 7. Operational & Governance Refinements
+- **Optional Descriptions:** No `Description` field is mandatory anywhere in the frontend forms or backend validation schemas (courses, modules, opportunities, trainer profiles, library entries, corrective actions). Essential identifiers (titles, names, dates, URLs, misinformation report comments) remain strictly required.
+- **Public Sign-In Page Hygiene:** `/login` never exposes development credentials, shared passwords, or seeded account lists. Fictional dev-only credentials live strictly in `DEV_CREDENTIALS.md`.
+- **Active Issues Filters & Analytics:** Active Issues displays status filters (`All`, `Resolved`, `Unresolved`, `Readdressal Required`, `Open`, `Waiting for Responses`, `Action Taken`) with counts and percentages calculated against the active reporting scope (safely returning `0` / `0%` when empty), alongside Overall, Monthly (12-month), Yearly, and Course-Wise analytics.
+- **24-Hour Minimum Readdressal Gate (Server-Side):** No issue may transition to `READDRESSAL_REQUIRED` before 24 full hours have elapsed since its original `created_at` timestamp (report aggregation never resets `created_at`). Immediate `RESOLVED` when `Y/N >= p%` remains unaffected.
+- **Unified Competency Mapping & Trainer Recruitment:** Admin manages both inside one sequential workspace while keeping the concepts distinct. Eligibility remains deterministic: `(Skills group satisfied) AND (Qualifications group satisfied)` with zero ranking or auto-relaxation. Server-side assignment enforces matching role, `approval_status === 'APPROVED'`, and eligibility.
+- **Admin Read-Only Trainer Library Inspection:** Admin may inspect the 7-section Trainer Library of any candidate (eligible or ineligible, `COURSE_CREATOR` or `COURSE_MENTOR`) in read-only mode. Trainers retain exclusive write access to their own library.

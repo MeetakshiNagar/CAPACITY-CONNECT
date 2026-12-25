@@ -31,7 +31,6 @@ import {
   AdminUsersPage,
   AdminCourseOversightPage,
   AdminCompetencyPage,
-  AdminRecruitmentPage,
   AdminSettingsPage,
 } from './pages/AdminPages';
 
@@ -360,11 +359,7 @@ export function App() {
           />
           <Route
             path="/admin/recruitment"
-            element={
-              <RequireRole allowed={['ADMIN']}>
-                <AdminRecruitmentPage />
-              </RequireRole>
-            }
+            element={<Navigate to="/admin/competency" replace />}
           />
           <Route
             path="/admin/issues"

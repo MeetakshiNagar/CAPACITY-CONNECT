@@ -135,8 +135,8 @@ export const ManagedCoursesListPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Description</label>
-            <textarea required rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">Description (optional)</label>
+            <textarea rows={3} placeholder="Optional course summary…" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Learning Objectives</label>
@@ -761,7 +761,7 @@ export const CourseManageDetailPage: React.FC = () => {
       <Modal open={newModModal} onClose={() => setNewModModal(false)} title="Create Draft Module">
         <form onSubmit={createDraftModule} className="space-y-4">
           <input required placeholder="Module title" value={modForm.title} onChange={(e) => setModForm({ ...modForm, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
-          <textarea required rows={3} placeholder="Description" value={modForm.description} onChange={(e) => setModForm({ ...modForm, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+          <textarea rows={3} placeholder="Description (optional)" value={modForm.description} onChange={(e) => setModForm({ ...modForm, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           <textarea required rows={2} placeholder="Learning objectives" value={modForm.objectives} onChange={(e) => setModForm({ ...modForm, objectives: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           <button type="submit" className="rounded-md bg-[#C05621] px-4 py-2 text-xs font-medium text-white">Save as Draft</button>
         </form>
@@ -771,7 +771,7 @@ export const CourseManageDetailPage: React.FC = () => {
         {editModMeta && (
           <form onSubmit={saveModMeta} className="space-y-3">
             <input required value={String(editModMeta.title)} onChange={(e) => setEditModMeta({ ...editModMeta, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
-            <textarea required rows={3} value={String(editModMeta.description)} onChange={(e) => setEditModMeta({ ...editModMeta, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+            <textarea rows={3} placeholder="Description (optional)" value={String(editModMeta.description)} onChange={(e) => setEditModMeta({ ...editModMeta, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
             <textarea required rows={2} value={String(editModMeta.objectives)} onChange={(e) => setEditModMeta({ ...editModMeta, objectives: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
             <button type="submit" className="rounded-md bg-[#2F3E46] px-4 py-2 text-xs font-medium text-white">Save Changes</button>
           </form>
@@ -781,7 +781,7 @@ export const CourseManageDetailPage: React.FC = () => {
       <Modal open={Boolean(addItemModal)} onClose={() => setAddItemModal(null)} title={addItemModal?.kind === 'VIDEO' ? 'Add Video' : 'Add Study Material'}>
         <form onSubmit={submitAddItem} className="space-y-3">
           <input required placeholder="Title" value={addItemForm.title} onChange={(e) => setAddItemForm({ ...addItemForm, title: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
-          <input placeholder="Short description" value={addItemForm.description} onChange={(e) => setAddItemForm({ ...addItemForm, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
+          <input placeholder="Short description (optional)" value={addItemForm.description} onChange={(e) => setAddItemForm({ ...addItemForm, description: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           {addItemModal?.kind === 'VIDEO' ? (
             <input required type="url" placeholder="https://..." value={addItemForm.url} onChange={(e) => setAddItemForm({ ...addItemForm, url: e.target.value })} className="w-full rounded-md border border-[#E3E0D8] px-3 py-2 text-sm" />
           ) : (

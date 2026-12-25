@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   evaluateIssueResolution,
+  getReaddressalGateInfo,
+  computeIssueStatusBreakdown,
+  READDRESSAL_WAIT_HOURS,
   classifyIssueSeverity,
   getSlaHoursForSeverity,
   evaluateCompetencyEligibility,
@@ -166,3 +169,78 @@ test('Simulation URL Allowlist & Security Helpers (Section 11)', () => {
   assert.match(hash1, /^[A-F0-9]{32}$/);
   assert.notEqual(hash1, hash2);
 });
+
+test('Issue Resolution — 24-hour minimum readdressal waiting period', () => {
+  const nowMs = Date.UTC(2026, 5, 10, 12, 0, 0);
+  const twoHoursAgo = new Date(nowMs - 2 * 3600 * 1000).toISOString();
+  const exactly24HoursAgo = new Date(nowMs - 24 * 3600 * 1000).toISOString();
+  const thirtyHoursAgo = new Date(nowMs - 30 * 3600 * 1000).toISOString();
+
+  const lockedGate = getReaddressalGateInfo(twoHoursAgo, nowMs, READDRESSAL_WAIT_HOURS);
+  assert.equal(lockedGate.readdressalUnlocked, false);
+  assert.equal(lockedGate.elapsedHours, 2);
+  assert.equal(lockedGate.remainingHours, 22);
+
+  // < 24h elapsed with R/N >= m% and Y/N < p% stays WAITING_FOR_RESPONSES
+  assert.equal(evaluateIssueResolution(4, 1, 4, 60, 75, lockedGate.elapsedHours, 24), 'WAITING_FOR_RESPONSES');
+
+  // < 24h elapsed with Y/N >= p% STILL resolves immediately
+  assert.equal(evaluateIssueResolution(4, 3, 3, 60, 75, lockedGate.elapsedHours, 24), 'RESOLVED');
+
+  // >= 24h elapsed transitions to READDRESSAL_REQUIRED normally
+  const exactGate = getReaddressalGateInfo(exactly24HoursAgo, nowMs, READDRESSAL_WAIT_HOURS);
+  assert.equal(exactGate.readdressalUnlocked, true);
+  assert.equal(exactGate.remainingHours, 0);
+  assert.equal(evaluateIssueResolution(4, 1, 4, 60, 75, exactGate.elapsedHours, 24), 'READDRESSAL_REQUIRED');
+
+  const oldGate = getReaddressalGateInfo(thirtyHoursAgo, nowMs, READDRESSAL_WAIT_HOURS);
+  assert.equal(oldGate.readdressalUnlocked, true);
+  assert.equal(evaluateIssueResolution(5, 2, 4, 60, 80, oldGate.elapsedHours, 24), 'READDRESSAL_REQUIRED');
+});
+
+test('Issue Status Breakdown — accurate counts/percentages and zero-issue handling', () => {
+  const empty = computeIssueStatusBreakdown([]);
+  assert.equal(empty.total, 0);
+  assert.equal(empty.ALL.count, 0);
+  assert.equal(empty.ALL.percent, 0);
+  assert.equal(empty.RESOLVED.percent, 0);
+  assert.equal(empty.UNRESOLVED.percent, 0);
+  assert.equal(empty.READDRESSAL_REQUIRED.percent, 0);
+  assert.equal(empty.OPEN.percent, 0);
+  assert.equal(empty.WAITING_FOR_RESPONSES.percent, 0);
+  assert.equal(empty.ACTION_TAKEN.percent, 0);
+
+  const sample = computeIssueStatusBreakdown([
+    { status: 'RESOLVED', actionCount: 1 },
+    { status: 'READDRESSAL_REQUIRED', actionCount: 1 },
+    { status: 'WAITING_FOR_RESPONSES', actionCount: 1 },
+    { status: 'OPEN', actionCount: 0 },
+  ]);
+  assert.equal(sample.total, 4);
+  assert.equal(sample.ALL.percent, 100);
+  assert.equal(sample.RESOLVED.count, 1);
+  assert.equal(sample.RESOLVED.percent, 25);
+  assert.equal(sample.UNRESOLVED.count, 3);
+  assert.equal(sample.UNRESOLVED.percent, 75);
+  assert.equal(sample.READDRESSAL_REQUIRED.count, 1);
+  assert.equal(sample.OPEN.count, 1);
+  assert.equal(sample.WAITING_FOR_RESPONSES.count, 1);
+  assert.equal(sample.ACTION_TAKEN.count, 2); // excludes RESOLVED issue
+});
+
+test('Competency Mapping — reports exact missing Skills and Qualifications for ineligible candidates', () => {
+  const result = evaluateCompetencyEligibility({
+    candidateSkills: ['Python'],
+    candidateQualifications: ['B.Sc. Physics'],
+    requiredSkills: ['Python', 'Doppler Radar', 'Nowcasting'],
+    skillsLogic: 'AND',
+    requiredQualifications: ['M.Sc. Atmospheric Science', 'Ph.D. Meteorology'],
+    qualificationsLogic: 'OR',
+  });
+  assert.equal(result.eligible, false);
+  assert.equal(result.skillsResult.satisfied, false);
+  assert.deepEqual(result.skillsResult.missing, ['Doppler Radar', 'Nowcasting']);
+  assert.equal(result.qualificationsResult.satisfied, false);
+  assert.deepEqual(result.qualificationsResult.missing, ['M.Sc. Atmospheric Science', 'Ph.D. Meteorology']);
+});
+
