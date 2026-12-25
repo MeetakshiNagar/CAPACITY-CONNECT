@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { CheckCircle2, XCircle, ArrowLeft } from 'lucide-react';
 import { apiFetch, formatDate } from '../lib/api';
+import { BrandLogo } from '../components/BrandLogo';
 
 interface VerifyResult {
   verified: boolean;
@@ -35,10 +36,13 @@ export const VerifyCertificatePage: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F9F8F6] px-4 py-14">
       <div className="mx-auto max-w-xl">
-        <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B7280] hover:text-[#2F3E46]">
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to CAPACITY CONNECT
-        </Link>
+        <div className="flex items-center justify-between gap-4">
+          <Link to="/" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B7280] hover:text-[#2F3E46]">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to CAPACITY CONNECT
+          </Link>
+          <BrandLogo size="sm" showWordmark={false} showTagline={false} />
+        </div>
 
         <div className="mt-6 rounded-lg border border-[#E3E0D8] bg-white p-8">
           <p className="text-xs font-medium text-[#52796F]">Public Certificate Registry</p>

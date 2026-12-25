@@ -16,6 +16,7 @@ initSchema();
 
 const hasDevV1 = Boolean(db.prepare(`SELECT key FROM seed_meta WHERE key = 'dev_v1'`).get());
 const hasDevV2 = Boolean(db.prepare(`SELECT key FROM seed_meta WHERE key = 'dev_v2'`).get());
+const hasDevV3 = Boolean(db.prepare(`SELECT key FROM seed_meta WHERE key = 'dev_v3'`).get());
 
 // Backfill cc_both_nowcast safely if earlier CHECK constraint prevented its insertion
 db.prepare(`
@@ -32,8 +33,8 @@ db.prepare(`
   new Date(Date.now() - 6 * 86400 * 1000).toISOString()
 );
 
-if (hasDevV1 && hasDevV2) {
-  console.log('Development seeds dev_v1 and dev_v2 already applied. Skipping (idempotent).');
+if (hasDevV1 && hasDevV2 && hasDevV3) {
+  console.log('Development seeds dev_v1, dev_v2, and dev_v3 already applied. Skipping (idempotent).');
   process.exit(0);
 }
 
@@ -897,6 +898,174 @@ if (!hasDevV2) {
     db.prepare(`INSERT INTO seed_meta (key, applied_at) VALUES ('dev_v2', ?)`).run(new Date().toISOString());
   });
   console.log('Applied additive development seed dev_v2.');
+}
+
+// =====================================================================
+// ADDITIVE DEVELOPMENT SEED: dev_v3
+// Live classes (live/upcoming/past/cancelled), AI Doubt Solver docs,
+// DRAFT course (IMD-501), Certificates (REISSUED/REVOKED/EXTERNAL_UPLOAD),
+// Content proposals, Archived opportunities, Announcements & Notifications.
+// Strictly INSERT OR IGNORE; never deletes or resets existing rows.
+// =====================================================================
+if (!hasDevV3) {
+  withTransaction(() => {
+    const ts = new Date().toISOString();
+    const minutesFromNow = (m: number) => new Date(now.getTime() + m * 60 * 1000).toISOString();
+
+    // 1. Additional fictional accounts across roles
+    const insUser = db.prepare(`
+      INSERT OR IGNORE INTO users (id, email, password_hash, full_name, role, is_active, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+    `);
+    const v3Users: Array<[string, string, string, string]> = [
+      ['usr_trainee_11', 'nisha.rao@cc.dev', 'Nisha Rao', 'TRAINEE'],
+      ['usr_trainee_12', 'siddharth.joshi@cc.dev', 'Siddharth Joshi', 'TRAINEE'],
+      ['usr_creator_5', 'dr.deepak.verma@cc.dev', 'Dr. Deepak Verma', 'COURSE_CREATOR'],
+      ['usr_curator_3', 'varun.malhotra@cc.dev', 'Varun Malhotra', 'OPPORTUNITY_CURATOR'],
+      ['usr_admin_3', 'governance.admin@cc.dev', 'Anirudh Deshpande', 'ADMIN'],
+    ];
+    for (const [id, email, name, role] of v3Users) {
+      insUser.run(id, email, hash, name, role, daysAgo(20), daysAgo(2));
+    }
+
+    const insTraineeProf = db.prepare(`
+      INSERT OR IGNORE INTO trainee_profiles (id, user_id, organization, state, bio, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    insTraineeProf.run('tp_11', 'usr_trainee_11', 'State Disaster Management Unit', 'Kerala', 'Coastal cyclone preparedness analyst.', daysAgo(20));
+    insTraineeProf.run('tp_12', 'usr_trainee_12', 'District Meteorological Cell', 'Maharashtra', 'Junior observer specializing in radar reflectivity logs.', daysAgo(18));
+
+    db.prepare(`
+      INSERT OR IGNORE INTO trainer_profiles (id, user_id, designation, department, bio, approval_status, years_exp, created_at)
+      VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?)
+    `).run('trp_c5', 'usr_creator_5', 'Associate Professor', 'Marine Meteorology', 'Coastal storm surge modelling and numerical wave forecasting specialist.', 9, daysAgo(12));
+    db.prepare(`INSERT OR IGNORE INTO trainer_libraries (id, trainer_id) VALUES (?, ?)`).run('lib_c5', 'usr_creator_5');
+    db.prepare(`
+      INSERT OR IGNORE INTO trainer_library_items (id, library_id, section, title, description, resource_url, uploaded_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run('li_c5_1', 'lib_c5', 'RESEARCH_PAPERS', 'Bay of Bengal Storm Surge Ensembles', 'Comparative sensitivity study of coastal bathymetry grids.', 'https://mausam.imd.gov.in/', daysAgo(10), daysAgo(5));
+
+    // 2. Draft course (IMD-501) so PUBLISHED + DRAFT + ARCHIVED are all represented
+    db.prepare(`
+      INSERT OR IGNORE INTO courses (id, code, title, description, category, difficulty, objectives, prerequisites, banner_url, status, certificate_mode, gate_passing_percent, avg_cohort_band_pp, high_score_top_percent, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'DRAFT', 'AUTO', 65, 5, 1, ?, ?)
+    `).run(
+      'crs_imd_501',
+      'IMD-501',
+      'Marine & Coastal Cyclone Forecasting',
+      'Upcoming operational curriculum covering cyclone genesis, Dvorak intensity estimation, and coastal warning bulletins.',
+      'Marine Meteorology',
+      'Advanced',
+      'Estimate cyclone intensity using satellite patterns and issue structured coastal bulletins.',
+      'Completion of IMD-101 or equivalent synoptic background.',
+      daysAgo(14),
+      daysAgo(2)
+    );
+    db.prepare(`INSERT OR IGNORE INTO course_creator_assignments (id, course_id, creator_id, assigned_at) VALUES (?, ?, ?, ?)`).run('cca_501', 'crs_imd_501', 'usr_creator_1', daysAgo(14));
+    db.prepare(`INSERT OR IGNORE INTO course_mentor_assignments (id, course_id, mentor_id, assigned_at) VALUES (?, ?, ?, ?)`).run('cma_501', 'crs_imd_501', 'usr_mentor_1', daysAgo(13));
+    db.prepare(`
+      INSERT OR IGNORE INTO modules (id, course_id, title, description, objectives, order_index, status, gate_test_id, published_at, created_by_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 0, 'DRAFT', NULL, NULL, ?, ?, ?)
+    `).run('mod_501_1', 'crs_imd_501', 'Cyclone Genesis & Track Cones', 'Draft outline covering sea-surface temperature thresholds and steering flow.', 'Identify favorable basin conditions for cyclogenesis.', 'usr_mentor_1', daysAgo(10), daysAgo(2));
+
+    // 3. Additional enrollments so primary demo trainee showcases multi-course Live Classes & AI Doubt Solver
+    const insEnr = db.prepare(`INSERT OR IGNORE INTO enrollments (id, course_id, trainee_id, enrolled_at) VALUES (?, ?, ?, ?)`);
+    insEnr.run('enr_204_1', 'crs_imd_204', 'usr_trainee_1', daysAgo(12));
+    insEnr.run('enr_401_1', 'crs_imd_401', 'usr_trainee_1', daysAgo(8));
+    insEnr.run('enr_101_11', 'crs_imd_101', 'usr_trainee_11', daysAgo(15));
+    insEnr.run('enr_204_11', 'crs_imd_204', 'usr_trainee_11', daysAgo(12));
+    insEnr.run('enr_302_12', 'crs_imd_302', 'usr_trainee_12', daysAgo(11));
+    insEnr.run('enr_401_12', 'crs_imd_401', 'usr_trainee_12', daysAgo(9));
+
+    // 4. Enrich existing meetings metadata safely (only if updated_at IS NULL) + add Live Now, Upcoming, Past, and Cancelled Live Classes
+    db.prepare(`UPDATE meetings SET platform = 'Google Meet', duration_minutes = 60, status = 'SCHEDULED', updated_at = ? WHERE id = 'mtg_1' AND updated_at IS NULL`).run(ts);
+    db.prepare(`UPDATE meetings SET platform = 'Zoom', duration_minutes = 45, status = 'SCHEDULED', updated_at = ? WHERE id = 'mtg_2' AND updated_at IS NULL`).run(ts);
+    db.prepare(`UPDATE meetings SET platform = 'Microsoft Teams', duration_minutes = 75, status = 'SCHEDULED', updated_at = ? WHERE id = 'mtg_3' AND updated_at IS NULL`).run(ts);
+
+    const insMeeting = db.prepare(`
+      INSERT OR IGNORE INTO meetings (id, course_id, host_id, title, meeting_type, scheduled_at, duration_minutes, platform, status, link_url, notes, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    // LIVE NOW session (started 10 min ago, 90 min duration)
+    insMeeting.run('mtg_v3_live', 'crs_imd_101', 'usr_mentor_1', 'Live Practical: Reading Today’s Synoptic Surface Chart', 'GROUP', minutesFromNow(-10), 90, 'Google Meet', 'SCHEDULED', 'https://meet.jit.si/capacity-connect-imd101-synoptic', 'Keep the printed surface station model legend open. Demo live session link.', ts);
+    // Upcoming sessions across courses
+    insMeeting.run('mtg_v3_up_1', 'crs_imd_302', 'usr_mentor_4', 'Doppler Reflectivity & Velocity Aliasing Lab', 'GROUP', hoursAhead(28), 60, 'Zoom', 'SCHEDULED', 'https://meet.jit.si/capacity-connect-imd302-radar', 'We will inspect convective bow-echo radar frames together.', ts);
+    insMeeting.run('mtg_v3_up_2', 'crs_imd_401', 'usr_mentor_2', 'Kharif Advisory Bulletin Writing Workshop', 'DOUBT_SESSION', hoursAhead(52), 60, 'Microsoft Teams', 'SCHEDULED', 'https://meet.jit.si/capacity-connect-imd401-agro', 'Bring one district rainfall anomaly table for peer review.', ts);
+    insMeeting.run('mtg_v3_up_3', 'crs_imd_204', 'usr_mentor_2', 'Satellite Cloud-Top Temperature Q&A', 'DOUBT_SESSION', hoursAhead(96), 45, 'Jitsi Meet', 'SCHEDULED', 'https://meet.jit.si/capacity-connect-imd204-sat', 'Focused doubt-clearing ahead of the Module 2 assessment deadline.', ts);
+    // Past completed sessions
+    insMeeting.run('mtg_v3_past_1', 'crs_imd_101', 'usr_mentor_1', 'Orientation: Course Structure & Gate Assessment Rules', 'GROUP', daysAgo(6), 60, 'Google Meet', 'SCHEDULED', 'https://meet.jit.si/capacity-connect-imd101-orient', 'Covered video completion rules and gate test attempt policies.', ts);
+    insMeeting.run('mtg_v3_past_2', 'crs_imd_302', 'usr_mentor_4', 'Introduction to C-Band & S-Band Radar Hardware', 'GROUP', daysAgo(4), 60, 'Zoom', 'SCHEDULED', 'https://meet.jit.si/capacity-connect-imd302-intro', 'Walkthrough of wavelength attenuation trade-offs.', ts);
+    // Cancelled session
+    insMeeting.run('mtg_v3_canc_1', 'crs_imd_204', 'usr_mentor_2', 'Extra Night-Time IR Interpretation Drill', 'GROUP', hoursAhead(18), 45, 'Google Meet', 'CANCELLED', 'https://meet.jit.si/capacity-connect-imd204-extra', 'Cancelled due to overlapping regional forecast briefing; rescheduled next week.', ts);
+
+    // 5. Rich AI Doubt Solver local retrieval knowledge base across IMD-101, IMD-204, IMD-302, IMD-401
+    const insDoc = db.prepare(`INSERT OR IGNORE INTO chatbot_source_content (id, course_id, source_type, title, content, tags) VALUES (?, ?, ?, ?, ?, ?)`);
+    insDoc.run('cbd_v3_101_1', 'crs_imd_101', 'FAQ', 'Completing a Module Gate Test', 'A module is marked complete only after all required videos are opened and the designated gate assessment is passed at or above the Course Creator passing threshold. Optional materials and simulations do not affect completion.', 'gate test complete module passing threshold videos');
+    insDoc.run('cbd_v3_101_2', 'crs_imd_101', 'NOTE', 'Geostrophic Wind Balance Summary', 'Above the planetary boundary layer where friction is negligible, geostrophic wind flows parallel to straight isobars because the horizontal pressure gradient force exactly balances the Coriolis force.', 'geostrophic wind balance coriolis pressure gradient force isobar');
+    insDoc.run('cbd_v3_204_1', 'crs_imd_204', 'NOTE', 'Visible vs Infrared Satellite Imagery', 'Visible channels measure reflected sunlight and distinguish cloud thickness during daytime only. Infrared (IR) channels measure thermal emission around 10.8 micrometers, working day and night to reveal cloud-top temperature and height.', 'visible infrared satellite imagery brightness temperature daytime night');
+    insDoc.run('cbd_v3_204_2', 'crs_imd_204', 'GLOSSARY', 'Water Vapour Channel (6.7 µm)', 'The water vapour channel detects mid-to-upper tropospheric moisture and dry slots, making upper-level troughs, jet streams, and cyclonic circulation centers visible even without low clouds.', 'water vapour channel upper level trough dry slot moisture');
+    insDoc.run('cbd_v3_204_3', 'crs_imd_204', 'NOTE', 'Convective Cloud Top Brightness Temperature', 'Deep convective cumulonimbus towers reach cold upper-tropospheric altitudes, producing very low IR brightness temperatures (often below -60°C) that indicate intense updrafts and heavy precipitation risk.', 'convective cloud top brightness temperature cumulonimbus');
+    insDoc.run('cbd_v3_302_1', 'crs_imd_302', 'GLOSSARY', 'dBZ (Decibels of Z)', 'dBZ is a logarithmic measure of radar reflectivity factor proportional to raindrop size and concentration. Values above 40 dBZ typically indicate heavy rain, while values above 55 dBZ suggest hail or severe convective cores.', 'dbz radar reflectivity heavy rain hail');
+    insDoc.run('cbd_v3_302_2', 'crs_imd_302', 'NOTE', 'Radial Velocity Aliasing', 'Doppler velocity aliasing (folding) occurs when actual wind speed exceeds the radar Nyquist velocity, causing inbound winds to suddenly appear as outbound colors. Increasing PRF or using dual-PRF dealiasing resolves the fold.', 'radial velocity aliasing nyquist folding doppler');
+    insDoc.run('cbd_v3_302_3', 'crs_imd_302', 'FAQ', 'Hook Echo Interpretation in Nowcasting', 'A hook echo is a curved appendage on the rear flank of a supercell reflectivity pattern caused by rain wrapping around a rotating mesocyclone. Combined with a strong velocity couplet, it signals elevated severe wind or tornado risk.', 'hook echo supercell nowcasting mesocyclone');
+    insDoc.run('cbd_v3_401_1', 'crs_imd_401', 'NOTE', 'Kharif Crop-Weather Advisory Stages', 'Kharif agrometeorological advisories divide decisions across sowing window, vegetative growth, flowering, grain filling, and harvest maturity—matching rainfall forecasts and dry-spell warnings to field operations.', 'kharif crop weather advisory stages sowing harvest');
+    insDoc.run('cbd_v3_401_2', 'crs_imd_401', 'GLOSSARY', 'Soil Moisture Balance for Irrigation', 'Soil moisture balance tracks rainfall and irrigation inflows minus evapotranspiration and deep percolation outflows. When available soil water drops below the crop stress threshold, advisories recommend supplemental irrigation.', 'soil moisture balance irrigation evapotranspiration');
+
+    // 6. Diverse Certificates across VALID, REISSUED, REVOKED, AUTO, and EXTERNAL_UPLOAD
+    const insCert = db.prepare(`
+      INSERT OR IGNORE INTO certificates (id, certificate_hash, user_id, course_id, mode_issued, status, external_file, external_mime, issued_by_id, issued_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
+    `);
+    insCert.run('cert_v3_reissued', 'CC2026B8D1E4F902A7C5E3198201BCDE', 'usr_trainee_2', 'crs_imd_101', 'AUTO', 'REISSUED', 'usr_creator_1', daysAgo(15), daysAgo(5));
+    insCert.run('cert_v3_revoked', 'CC2026C4A92F01B7D8E234561098FEDC', 'usr_trainee_3', 'crs_imd_099', 'AUTO', 'REVOKED', 'usr_creator_1', daysAgo(90), daysAgo(20));
+    insCert.run('cert_v3_ext', 'CC2026D7F51A88C3B9E447123045ABCD', 'usr_trainee_2', 'crs_imd_204', 'EXTERNAL_UPLOAD', 'VALID', 'usr_creator_2', daysAgo(10), daysAgo(10));
+
+    // 7. Ensure opp_3 displays neutral scholarship naming without removing row/ID/bookmarks
+    db.prepare(`
+      UPDATE opportunities
+      SET title = 'Young Climate Fellow Scholarship',
+          organization = 'National Atmospheric Fellowship Desk'
+      WHERE id = 'opp_3' AND organization <> 'National Atmospheric Fellowship Desk'
+    `).run();
+
+    // Additional opportunities (active + archived) and bookmarks
+    const insOpp = db.prepare(`
+      INSERT OR IGNORE INTO opportunities (id, title, description, category, organization, deadline_at, link_url, is_archived, created_by_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insOpp.run('opp_v3_8', 'Coastal Hazard Early-Warning Design Challenge', 'Annual national problem-solving track for community-ready cyclone alert products.', 'CONTESTS', 'National Meteorological Council', daysAhead(45), 'https://mausam.imd.gov.in/', 0, 'usr_curator_1', daysAgo(3), daysAgo(1));
+    insOpp.run('opp_v3_9', 'Postgraduate Climate Informatics Grant 2027', 'Supports applied data pipelines for open hydrometeorological archives.', 'SCHOLARSHIPS', 'Earth Sciences Grant Board', daysAhead(75), 'https://mausam.imd.gov.in/', 0, 'usr_curator_3', daysAgo(2), daysAgo(1));
+    insOpp.run('opp_v3_arch_1', 'Monsoon Verification Symposium 2025', 'Archived submission window for the 2025 seasonal verification workshop.', 'CONTESTS', 'Synoptic Research Forum', daysAgo(120), 'https://mausam.imd.gov.in/', 1, 'usr_curator_1', daysAgo(180), daysAgo(110));
+    insOpp.run('opp_v3_arch_2', 'Regional Observer Entrance Examination (Spring)', 'Completed spring recruitment cycle examination notice.', 'EXAMINATIONS', 'Public Weather Services Board', daysAgo(90), 'https://mausam.imd.gov.in/', 1, 'usr_curator_3', daysAgo(150), daysAgo(85));
+
+    db.prepare(`INSERT OR IGNORE INTO bookmarks (user_id, opportunity_id, created_at) VALUES (?, ?, ?)`).run('usr_trainee_1', 'opp_1', daysAgo(5));
+    db.prepare(`INSERT OR IGNORE INTO bookmarks (user_id, opportunity_id, created_at) VALUES (?, ?, ?)`).run('usr_trainee_1', 'opp_v3_8', daysAgo(2));
+
+    // 8. Additional Announcements (EVERYONE and MENTORS_ONLY)
+    const insAnn = db.prepare(`INSERT OR IGNORE INTO announcements (id, course_id, author_id, title, body, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    insAnn.run('ann_v3_1', 'crs_imd_101', 'usr_mentor_1', 'Live Synoptic Chart Lab Today', 'Join the live practical session to walk through today’s surface isobar analysis together. Link available in Live Classes.', 'EVERYONE', hoursAgo(3));
+    insAnn.run('ann_v3_2', 'crs_imd_302', 'usr_creator_1', 'Mentor Calibration Note: Radar Case Files', 'Please align Week 2 quiz explanations with the updated attenuation notes before publishing Module 2.', 'MENTORS_ONLY', daysAgo(2));
+    insAnn.run('ann_v3_3', 'crs_imd_401', 'usr_mentor_2', 'Optional Agro-Bulletin Templates Posted', 'Review the kharif stage checklist before attending this week’s doubt session.', 'EVERYONE', daysAgo(1));
+
+    // 9. Content modification proposals (PENDING + REJECTED)
+    const insProp = db.prepare(`
+      INSERT OR IGNORE INTO content_modification_proposals (id, course_id, module_id, mentor_id, reviewed_by_id, content_type, content_id, action, proposed_json, reason, status, rejection_reason, created_at, reviewed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insProp.run('prop_v3_1', 'crs_imd_101', 'mod_101_1', 'usr_mentor_1', null, 'VIDEO', 'vid_101_1a', 'EDIT', JSON.stringify({ title: 'Surface Chart Plotting Fundamentals (Updated 2026)' }), 'Clarify station model wind-barb symbology in video title.', 'PENDING', null, daysAgo(1), null);
+    insProp.run('prop_v3_2', 'crs_imd_204', 'mod_204_1', 'usr_mentor_2', 'usr_creator_2', 'STUDY_MATERIAL', 'mat_204_1', 'REMOVE', JSON.stringify({ title: 'Channel Comparison Sheet' }), 'Proposed condensing into Module 2 handout.', 'REJECTED', 'Retain the standalone sheet in Module 1 so beginners can reference it before advancing.', daysAgo(5), daysAgo(3));
+
+    // 10. Notifications across all 5 roles
+    const insNotif = db.prepare(`INSERT OR IGNORE INTO notifications (id, user_id, title, message, type, link_url, is_read, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+    insNotif.run('ntf_v3_t1', 'usr_trainee_1', 'Live Class Starting Now', 'IMD-101: Live Practical: Reading Today’s Synoptic Surface Chart is open to join.', 'MEETING', '/trainee/live-classes', 0, hoursAgo(1));
+    insNotif.run('ntf_v3_t2', 'usr_trainee_1', 'AI Doubt Solver Ready', 'Try asking questions grounded in IMD-101, IMD-204, IMD-302, or IMD-401 notes.', 'SYSTEM', '/trainee/doubt-solver', 0, hoursAgo(4));
+    insNotif.run('ntf_v3_c1', 'usr_creator_1', 'Pending Content Modification Proposal', 'Prof. Vikram Singh proposed an edit to a published video in IMD-101.', 'APPROVAL', '/creator/approvals', 0, daysAgo(1));
+    insNotif.run('ntf_v3_m1', 'usr_mentor_2', 'Proposal Decision Recorded', 'Your removal proposal in IMD-204 was reviewed with feedback.', 'APPROVAL', '/mentor/proposals', 0, daysAgo(3));
+    insNotif.run('ntf_v3_a1', 'usr_admin_1', 'New Trainer Account Pending Approval', 'Dr. Deepak Verma (Course Creator) is awaiting account verification.', 'SYSTEM', '/admin/users', 0, daysAgo(2));
+
+    db.prepare(`INSERT INTO seed_meta (key, applied_at) VALUES ('dev_v3', ?)`).run(ts);
+  });
+  console.log('Applied additive development seed dev_v3.');
 }
 
 console.log('CAPACITY CONNECT development seed complete.');

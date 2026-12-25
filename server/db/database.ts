@@ -412,9 +412,14 @@ export function initSchema(): void {
       title TEXT NOT NULL,
       meeting_type TEXT NOT NULL CHECK (meeting_type IN ('INDIVIDUAL','GROUP','DOUBT_SESSION')),
       scheduled_at TEXT NOT NULL,
+      duration_minutes INTEGER NOT NULL DEFAULT 60,
+      platform TEXT NOT NULL DEFAULT 'Video Meeting',
+      status TEXT NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','CANCELLED')),
       link_url TEXT,
-      notes TEXT NOT NULL DEFAULT ''
+      notes TEXT NOT NULL DEFAULT '',
+      updated_at TEXT
     );
+    CREATE INDEX IF NOT EXISTS idx_meetings_course_sched ON meetings(course_id, scheduled_at);
 
     CREATE TABLE IF NOT EXISTS announcements (
       id TEXT PRIMARY KEY,
@@ -591,6 +596,23 @@ export function initSchema(): void {
       COMMIT;
       PRAGMA foreign_keys = ON;
     `);
+  }
+
+  // Non-destructive upgrade: add live class metadata columns to existing meetings table
+  const mtgCols = new Set(
+    (db.prepare(`PRAGMA table_info(meetings)`).all() as Array<{ name: string }>).map((c) => c.name)
+  );
+  if (!mtgCols.has('duration_minutes')) {
+    db.exec(`ALTER TABLE meetings ADD COLUMN duration_minutes INTEGER NOT NULL DEFAULT 60;`);
+  }
+  if (!mtgCols.has('platform')) {
+    db.exec(`ALTER TABLE meetings ADD COLUMN platform TEXT NOT NULL DEFAULT 'Video Meeting';`);
+  }
+  if (!mtgCols.has('status')) {
+    db.exec(`ALTER TABLE meetings ADD COLUMN status TEXT NOT NULL DEFAULT 'SCHEDULED';`);
+  }
+  if (!mtgCols.has('updated_at')) {
+    db.exec(`ALTER TABLE meetings ADD COLUMN updated_at TEXT;`);
   }
 }
 

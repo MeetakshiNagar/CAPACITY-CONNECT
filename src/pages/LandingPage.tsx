@@ -21,6 +21,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiFetch, roleHomePath } from '../lib/api';
 import { ResilientImage } from '../components/SharedUI';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { BrandLogo } from '../components/BrandLogo';
 
 interface PublicCourse {
   id: string;
@@ -130,13 +131,8 @@ export const LandingPage: React.FC = () => {
       {/* Strict 3-Zone Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-[#E3E0D8] bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-[1240px] items-center justify-between gap-6 px-5 sm:px-6">
-          <Link to="/" className="flex flex-col leading-none shrink-0">
-            <span className="font-display text-base font-bold tracking-tight text-[#2F3E46] whitespace-nowrap">
-              CAPACITY CONNECT
-            </span>
-            <span className="mt-0.5 text-[10px] font-medium text-[#52796F] whitespace-nowrap">
-              One Nation, One Education
-            </span>
+          <Link to="/" className="shrink-0">
+            <BrandLogo size="sm" showWordmark showTagline />
           </Link>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#6B7280]">
@@ -455,9 +451,12 @@ export const LandingPage: React.FC = () => {
       {/* Quiet Footer */}
       <footer className="border-t border-[#E3E0D8] bg-white">
         <div className="mx-auto flex max-w-[1240px] flex-col sm:flex-row items-start sm:items-center justify-between gap-4 px-5 sm:px-6 py-8 text-xs text-[#6B7280]">
-          <p>
-            <strong className="text-[#2F3E46]">CAPACITY CONNECT</strong> — One Nation, One Education
-          </p>
+          <div className="flex items-center gap-3">
+            <BrandLogo size="sm" showWordmark={false} showTagline={false} />
+            <p>
+              <strong className="text-[#2F3E46]">CAPACITY CONNECT</strong> — One Nation, One Education
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-5">
             <Link to="/verify/CC2026A7F49E12B8D301C58E4409F1AB" className="hover:text-[#2F3E46] transition-colors">
               Sample Verification

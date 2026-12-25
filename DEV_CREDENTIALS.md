@@ -48,3 +48,20 @@ Shared development password for all seeded accounts: `CcDevUser!2026`
 | `manish.tiwari@cc.dev` | Manish Tiwari | Enrolled in `IMD-101`, `IMD-302` |
 | `divya.sharma@cc.dev` | Divya Sharma | Enrolled in `IMD-401` |
 | `karthik.reddy@cc.dev` | Karthik Reddy | Enrolled in `IMD-302` |
+
+## Additional `dev_v3` Accounts & Scenarios
+| Email | Role | Name | Notes |
+| :--- | :--- | :--- | :--- |
+| `governance.admin@cc.dev` | `ADMIN` | Anirudh Deshpande | Governance Admin |
+| `dr.deepak.verma@cc.dev` | `COURSE_CREATOR` | Dr. Deepak Verma | **PENDING** approval with populated Trainer Library |
+| `varun.malhotra@cc.dev` | `OPPORTUNITY_CURATOR` | Varun Malhotra | Manages active & archived Opportunity Hub listings |
+| `nisha.rao@cc.dev` | `TRAINEE` | Nisha Rao | Enrolled in `IMD-101` & `IMD-204` |
+| `siddharth.joshi@cc.dev` | `TRAINEE` | Siddharth Joshi | Enrolled in `IMD-302` & `IMD-401` |
+
+### Key `dev_v3` Records
+- **Live Classes:** `mtg_v3_live` (LIVE_NOW in `IMD-101`), upcoming classes across `IMD-204`, `IMD-302`, `IMD-401`, past completed sessions (`mtg_v3_past_1`, `mtg_v3_past_2`), and cancelled session (`mtg_v3_canc_1`). Demo links point to `https://meet.jit.si/...`.
+- **Courses:** `IMD-501` (`DRAFT`), `IMD-101` / `IMD-204` / `IMD-302` / `IMD-401` (`PUBLISHED`), `IMD-099` (`ARCHIVED`).
+- **Certificates:** `CC2026A7F49E12B8D301C58E4409F1AB` (`VALID`, `AUTO`), `CC2026B8D1E4F902A7C5E3198201BCDE` (`REISSUED`, `AUTO`), `CC2026C4A92F01B7D8E234561098FEDC` (`REVOKED`, `AUTO`), `CC2026D7F51A88C3B9E447123045ABCD` (`VALID`, `EXTERNAL_UPLOAD`).
+- **Proposals:** `prop_v3_1` (`PENDING` edit in `IMD-101`), `prop_v3_2` (`REJECTED` removal in `IMD-204` with feedback).
+- **AI Doubt Solver:** Curated `NOTE`, `FAQ`, and `GLOSSARY` entries across `IMD-101`, `IMD-204`, `IMD-302`, and `IMD-401`.
+

@@ -542,7 +542,7 @@ export const CourseWorkspacePage: React.FC = () => {
                 ['curriculum', `Required Modules (${modules.length})`],
                 ['simulations', `Simulations (${simulations.length})`],
                 ['optional', `Optional Materials (${optionalMaterials.length})`],
-                ['comms', `Meetings & Announcements`],
+                ['comms', `Live Classes & Announcements`],
               ] as const
             ).map(([t, label]) => (
               <button
@@ -758,24 +758,59 @@ export const CourseWorkspacePage: React.FC = () => {
           {tab === 'comms' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="rounded-lg border border-[#E3E0D8] bg-white p-5 space-y-3">
-                <h3 className="font-display text-base font-semibold text-[#1F2937]">Scheduled Meetings & Doubt Sessions</h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-semibold text-[#1F2937]">Live Classes & Doubt Sessions</h3>
+                  <Link to="/trainee/live-classes" className="text-xs font-medium text-[#C05621] hover:underline">
+                    All Live Classes
+                  </Link>
+                </div>
                 {meetings.length === 0 ? (
-                  <p className="text-sm text-[#6B7280]">No meetings scheduled.</p>
+                  <p className="text-sm text-[#6B7280]">No live classes scheduled for this course yet.</p>
                 ) : (
                   <div className="divide-y divide-[#E3E0D8]">
-                    {meetings.map((mt) => (
-                      <div key={String(mt.id)} className="py-3 text-sm">
-                        <p className="text-xs text-[#52796F]">{String(mt.meeting_type)} · Host: {String(mt.host_name)}</p>
-                        <p className="font-medium text-[#1F2937]">{String(mt.title)}</p>
-                        <p className="font-mono-num text-xs text-[#6B7280]">{formatDateTime(String(mt.scheduled_at))}</p>
-                        {Boolean(mt.notes) && <p className="mt-1 text-xs text-[#6B7280]">{String(mt.notes)}</p>}
-                        {Boolean(mt.link_url) && (
-                          <a href={String(mt.link_url)} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[#C05621] hover:underline">
-                            Join Meeting <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
-                      </div>
-                    ))}
+                    {meetings.map((mt) => {
+                      const state = String(mt.sessionState || 'UPCOMING');
+                      const canJoin = Boolean(mt.canJoin) && Boolean(mt.link_url);
+                      return (
+                        <div key={String(mt.id)} className="py-3 text-sm space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs text-[#52796F]">
+                              {String(mt.meeting_type).replace('_', ' ')} · {String(mt.platform || 'Video Meeting')} · {String(mt.duration_minutes || 60)} min
+                            </p>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                                state === 'LIVE_NOW'
+                                  ? 'bg-[#FEF2F2] text-[#C05621]'
+                                  : state === 'CANCELLED'
+                                    ? 'bg-[#F3F4F6] text-[#6B7280] line-through'
+                                    : state === 'PAST'
+                                      ? 'bg-[#F3F4F6] text-[#6B7280]'
+                                      : 'bg-[#E9F0EE] text-[#2F3E46]'
+                              }`}
+                            >
+                              {state === 'LIVE_NOW' ? 'Live Now' : state === 'PAST' ? 'Completed' : state === 'CANCELLED' ? 'Cancelled' : 'Upcoming'}
+                            </span>
+                          </div>
+                          <p className="font-medium text-[#1F2937]">{String(mt.title)}</p>
+                          <p className="font-mono-num text-xs text-[#6B7280]">
+                            {formatDateTime(String(mt.scheduled_at))} · Host: {String(mt.host_name)}
+                          </p>
+                          {Boolean(mt.notes) && <p className="text-xs text-[#6B7280]">{String(mt.notes)}</p>}
+                          {canJoin && (
+                            <a
+                              href={String(mt.link_url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className={`mt-1.5 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold text-white ${
+                                state === 'LIVE_NOW' ? 'bg-[#C05621] hover:bg-[#9C4217]' : 'bg-[#2F3E46] hover:bg-[#1F2937]'
+                              }`}
+                            >
+                              Join Class <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

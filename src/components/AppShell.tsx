@@ -17,11 +17,14 @@ import {
   WifiOff,
   Bookmark,
   FileBarChart2,
+  Video,
+  MessageSquareText,
 } from 'lucide-react';
 import { useAuth, type AccountRole } from '../context/AuthContext';
 import { roleLabel } from '../lib/api';
 import { NotificationCenter } from './SharedUI';
 import { PWAInstallButton, OfflineBanner } from './PWAInstallButton';
+import { BrandLogo } from './BrandLogo';
 
 interface NavItem {
   to: string;
@@ -34,6 +37,8 @@ const ROLE_NAV: Record<AccountRole, NavItem[]> = {
     { to: '/trainee', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/trainee/catalogue', label: 'Available Courses', icon: Compass },
     { to: '/trainee/enrolled', label: 'Enrolled Courses', icon: BookOpen },
+    { to: '/trainee/live-classes', label: 'Live Classes', icon: Video },
+    { to: '/trainee/doubt-solver', label: 'AI Doubt Solver', icon: MessageSquareText },
     { to: '/trainee/opportunities', label: 'Opportunity Hub', icon: Bookmark },
     { to: '/trainee/issues', label: 'My Issues', icon: AlertTriangle },
     { to: '/trainee/certificates', label: 'Certificates', icon: Award },
@@ -44,14 +49,12 @@ const ROLE_NAV: Record<AccountRole, NavItem[]> = {
     { to: '/creator/approvals', label: 'Proposal Approvals', icon: GitPullRequest },
     { to: '/creator/issues', label: 'Issue Status', icon: AlertTriangle },
     { to: '/creator/library', label: 'Trainer Library', icon: FolderOpen },
-    { to: '/creator/opportunities', label: 'Opportunity Hub', icon: Bookmark },
   ],
   COURSE_MENTOR: [
     { to: '/mentor', label: 'Assigned Courses', icon: BookOpen },
     { to: '/mentor/proposals', label: 'My Proposals', icon: GitPullRequest },
     { to: '/mentor/issues', label: 'Issue Status', icon: AlertTriangle },
     { to: '/mentor/library', label: 'Trainer Library', icon: FolderOpen },
-    { to: '/mentor/opportunities', label: 'Opportunity Hub', icon: Bookmark },
   ],
   OPPORTUNITY_CURATOR: [
     { to: '/curator', label: 'Opportunity Hub', icon: Bookmark },
@@ -119,9 +122,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     <div className="min-h-screen bg-[#F9F8F6] text-[#1F2937] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col border-r border-[#E3E0D8] bg-white shrink-0">
-        <div className="flex h-16 items-center px-5 border-b border-[#E3E0D8]">
-          <Link to="/" className="font-display text-base font-bold tracking-tight text-[#2F3E46] whitespace-nowrap">
-            CAPACITY CONNECT
+        <div className="flex h-16 items-center px-4 border-b border-[#E3E0D8]">
+          <Link to="/" className="min-w-0">
+            <BrandLogo size="sm" showWordmark showTagline wordmarkClassName="font-display text-[13px] font-bold tracking-tight text-[#2F3E46] whitespace-nowrap" taglineClassName="mt-0.5 text-[9.5px] font-medium text-[#52796F] whitespace-nowrap" />
           </Link>
         </div>
 
@@ -145,8 +148,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="fixed inset-0 bg-[#1F2937]/40" onClick={() => setMobileOpen(false)} />
           <div className="relative flex w-72 max-w-[85vw] flex-col bg-white border-r border-[#E3E0D8] h-full z-10">
-            <div className="flex h-16 items-center justify-between px-5 border-b border-[#E3E0D8]">
-              <span className="font-display text-base font-bold text-[#2F3E46]">CAPACITY CONNECT</span>
+            <div className="flex h-16 items-center justify-between px-4 border-b border-[#E3E0D8]">
+              <BrandLogo size="sm" showWordmark showTagline wordmarkClassName="font-display text-[13px] font-bold tracking-tight text-[#2F3E46] whitespace-nowrap" taglineClassName="mt-0.5 text-[9.5px] font-medium text-[#52796F] whitespace-nowrap" />
               <button onClick={() => setMobileOpen(false)} className="text-[#6B7280]" aria-label="Close navigation">
                 <X className="h-5 w-5" />
               </button>

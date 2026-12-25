@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { roleHomePath } from '../lib/api';
 import { AlertMessage } from '../components/SharedUI';
+import { BrandLogo } from '../components/BrandLogo';
 
 export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => {
   const { login, register } = useAuth();
@@ -37,11 +38,10 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
   return (
     <div className="min-h-screen bg-[#F9F8F6] flex flex-col justify-center px-4 py-12">
       <div className="mx-auto w-full max-w-md">
-        <div className="mb-8 text-center">
-          <Link to="/" className="font-display text-xl font-bold tracking-tight text-[#2F3E46]">
-            CAPACITY CONNECT
+        <div className="mb-7 flex flex-col items-center text-center">
+          <Link to="/" className="inline-flex flex-col items-center">
+            <BrandLogo size="xl" showWordmark={false} showTagline={false} />
           </Link>
-          <p className="mt-1 text-xs text-[#6B7280]">One Nation, One Education</p>
         </div>
 
         <div className="rounded-lg border border-[#E3E0D8] bg-white p-7">

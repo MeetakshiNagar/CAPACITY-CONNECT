@@ -16,6 +16,9 @@ import {
   TraineeCertificatesPage,
   OfflineWorkspacePage,
 } from './pages/TraineePages';
+import { TraineeLiveClassesPage } from './pages/TraineeLiveClassesPage';
+import { TraineeDoubtSolverPage } from './pages/TraineeDoubtSolverPage';
+import { BrandLogo } from './components/BrandLogo';
 import {
   OpportunityHubPage,
   IssuesWorkspacePage,
@@ -107,11 +110,8 @@ const PublicOrSignedInCoursePage: React.FC = () => {
     <div className="min-h-screen bg-[#F9F8F6] text-[#1F2937]">
       <header className="sticky top-0 z-30 border-b border-[#E3E0D8] bg-white">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link
-            to="/"
-            className="font-display text-base font-bold tracking-tight text-[#2F3E46] whitespace-nowrap"
-          >
-            CAPACITY CONNECT
+          <Link to="/" className="shrink-0">
+            <BrandLogo size="sm" showWordmark showTagline />
           </Link>
           <div className="flex items-center gap-3">
             <Link
@@ -178,6 +178,22 @@ export function App() {
             element={
               <RequireRole allowed={['TRAINEE']}>
                 <CourseWorkspacePage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/trainee/live-classes"
+            element={
+              <RequireRole allowed={['TRAINEE']}>
+                <TraineeLiveClassesPage />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/trainee/doubt-solver"
+            element={
+              <RequireRole allowed={['TRAINEE']}>
+                <TraineeDoubtSolverPage />
               </RequireRole>
             }
           />
@@ -258,7 +274,7 @@ export function App() {
           <Route
             path="/creator/opportunities"
             element={
-              <RequireRole allowed={['COURSE_CREATOR']}>
+              <RequireRole allowed={['TRAINEE', 'OPPORTUNITY_CURATOR', 'ADMIN']}>
                 <OpportunityHubPage />
               </RequireRole>
             }
@@ -308,7 +324,7 @@ export function App() {
           <Route
             path="/mentor/opportunities"
             element={
-              <RequireRole allowed={['COURSE_MENTOR']}>
+              <RequireRole allowed={['TRAINEE', 'OPPORTUNITY_CURATOR', 'ADMIN']}>
                 <OpportunityHubPage />
               </RequireRole>
             }

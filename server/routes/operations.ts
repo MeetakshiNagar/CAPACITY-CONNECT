@@ -65,6 +65,50 @@ const certUpload = multer({
 // ========================
 // COMMUNICATION: MEETINGS & ANNOUNCEMENTS (Section 15)
 // ========================
+function enrichMeeting(row: Record<string, unknown>, nowMs: number) {
+  const scheduledMs = new Date(String(row.scheduled_at)).getTime();
+  const durationMinutes = Number(row.duration_minutes) > 0 ? Number(row.duration_minutes) : 60;
+  const endMs = Number.isFinite(scheduledMs) ? scheduledMs + durationMinutes * 60 * 1000 : 0;
+  const status = String(row.status || 'SCHEDULED').toUpperCase();
+  let sessionState: 'LIVE_NOW' | 'UPCOMING' | 'PAST' | 'CANCELLED' = 'UPCOMING';
+  if (status === 'CANCELLED') {
+    sessionState = 'CANCELLED';
+  } else if (Number.isFinite(scheduledMs)) {
+    // Allow joining from 15 minutes before start until end time
+    if (nowMs >= scheduledMs - 15 * 60 * 1000 && nowMs <= endMs) {
+      sessionState = 'LIVE_NOW';
+    } else if (nowMs > endMs) {
+      sessionState = 'PAST';
+    } else {
+      sessionState = 'UPCOMING';
+    }
+  }
+  return {
+    ...row,
+    duration_minutes: durationMinutes,
+    platform: String(row.platform || 'Video Meeting'),
+    status,
+    end_at: Number.isFinite(endMs) && endMs > 0 ? new Date(endMs).toISOString() : null,
+    sessionState,
+    canJoin: sessionState === 'LIVE_NOW' || sessionState === 'UPCOMING',
+  };
+}
+
+// Trainee-wide Live Classes across ALL enrolled courses
+router.get('/meetings/mine', requireAuth, requireRole('TRAINEE'), (req: AuthRequest, res) => {
+  const nowMs = Date.now();
+  const rows = db.prepare(`
+    SELECT m.*, u.full_name AS host_name, c.code AS course_code, c.title AS course_title
+    FROM meetings m
+    JOIN enrollments e ON e.course_id = m.course_id AND e.trainee_id = ?
+    JOIN courses c ON c.id = m.course_id
+    JOIN users u ON u.id = m.host_id
+    ORDER BY m.scheduled_at ASC
+  `).all(req.user!.id) as Array<Record<string, unknown>>;
+  const meetings = rows.map((r) => enrichMeeting(r, nowMs));
+  res.json({ meetings });
+});
+
 router.get('/courses/:id/meetings', requireAuth, (req: AuthRequest, res) => {
   const courseId = String(req.params.id);
   const ok =
@@ -73,18 +117,30 @@ router.get('/courses/:id/meetings', requireAuth, (req: AuthRequest, res) => {
     (req.user!.role === 'COURSE_MENTOR' && isAssignedMentor(req.user!.id, courseId));
 
   if (!ok) {
-    res.status(403).json({ error: 'Not authorized to view meetings for this course.' });
+    res.status(403).json({ error: 'Not authorized to view live classes for this course.' });
     return;
   }
 
-  const meetings = db.prepare(`
-    SELECT m.*, u.full_name AS host_name
+  const nowMs = Date.now();
+  const rows = db.prepare(`
+    SELECT m.*, u.full_name AS host_name, c.code AS course_code, c.title AS course_title
     FROM meetings m
+    JOIN courses c ON c.id = m.course_id
     JOIN users u ON u.id = m.host_id
     WHERE m.course_id = ?
     ORDER BY m.scheduled_at ASC
-  `).all(courseId);
-  res.json({ meetings });
+  `).all(courseId) as Array<Record<string, unknown>>;
+  res.json({ meetings: rows.map((r) => enrichMeeting(r, nowMs)) });
+});
+
+const meetingSchema = z.object({
+  title: z.string().min(3).max(160),
+  meetingType: z.enum(['INDIVIDUAL', 'GROUP', 'DOUBT_SESSION']).default('GROUP'),
+  scheduledAt: z.string().min(5),
+  durationMinutes: z.number().int().min(15).max(480).default(60),
+  platform: z.string().min(2).max(60).default('Google Meet'),
+  linkUrl: z.string().url('Provide a valid HTTP/HTTPS meeting link.'),
+  notes: z.string().max(1000).optional().default(''),
 });
 
 router.post('/courses/:id/meetings', requireAuth, requireRole('COURSE_MENTOR', 'COURSE_CREATOR'), (req: AuthRequest, res) => {
@@ -94,24 +150,134 @@ router.post('/courses/:id/meetings', requireAuth, requireRole('COURSE_MENTOR', '
     res.status(403).json({ error: 'Not assigned to this course.' });
     return;
   }
-  const parsed = z.object({
-    title: z.string().min(3).max(160),
-    meetingType: z.enum(['INDIVIDUAL', 'GROUP', 'DOUBT_SESSION']),
-    scheduledAt: z.string().min(5),
-    linkUrl: z.string().optional(),
-    notes: z.string().max(1000).default(''),
-  }).safeParse(req.body);
+  const parsed = meetingSchema.safeParse({
+    ...req.body,
+    durationMinutes: req.body?.durationMinutes !== undefined ? Number(req.body.durationMinutes) : 60,
+  });
   if (!parsed.success) {
-    res.status(400).json({ error: 'Provide valid meeting details.' });
+    res.status(400).json({ error: 'Provide a valid class title, date/time, duration, platform, and meeting link.' });
+    return;
+  }
+  const safeUrl = sanitizeSafeHttpUrl(parsed.data.linkUrl);
+  if (!safeUrl) {
+    res.status(400).json({ error: 'Only HTTP/HTTPS meeting links are permitted.' });
+    return;
+  }
+  const parsedDate = new Date(parsed.data.scheduledAt);
+  if (Number.isNaN(parsedDate.getTime())) {
+    res.status(400).json({ error: 'Invalid scheduled date and time.' });
     return;
   }
   const id = uid('mtg');
-  db.prepare(`INSERT INTO meetings (id, course_id, host_id, title, meeting_type, scheduled_at, link_url, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    id, courseId, req.user!.id, parsed.data.title.trim(), parsed.data.meetingType, parsed.data.scheduledAt, sanitizeSafeHttpUrl(parsed.data.linkUrl), parsed.data.notes.trim()
+  const isoDate = parsedDate.toISOString();
+  db.prepare(`
+    INSERT INTO meetings (id, course_id, host_id, title, meeting_type, scheduled_at, duration_minutes, platform, status, link_url, notes, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?, ?, ?)
+  `).run(
+    id,
+    courseId,
+    req.user!.id,
+    parsed.data.title.trim(),
+    parsed.data.meetingType,
+    isoDate,
+    parsed.data.durationMinutes,
+    parsed.data.platform.trim(),
+    safeUrl,
+    parsed.data.notes.trim(),
+    nowIso()
   );
-  notifyEnrolledTrainees(courseId, `New Session: ${parsed.data.title}`, `Scheduled for ${new Date(parsed.data.scheduledAt).toLocaleString()}.`, 'MEETING', `/trainee/course/${courseId}`);
+  notifyEnrolledTrainees(
+    courseId,
+    `Live Class Scheduled: ${parsed.data.title.trim()}`,
+    `${parsed.data.platform.trim()} session scheduled for ${parsedDate.toLocaleString()} (${parsed.data.durationMinutes} min).`,
+    'MEETING',
+    `/trainee/live-classes`
+  );
   res.status(201).json({ id });
 });
+
+router.patch('/courses/:id/meetings/:meetingId', requireAuth, requireRole('COURSE_MENTOR', 'COURSE_CREATOR'), (req: AuthRequest, res) => {
+  const courseId = String(req.params.id);
+  const meetingId = String(req.params.meetingId);
+  const ok = req.user!.role === 'COURSE_CREATOR' ? isAssignedCreator(req.user!.id, courseId) : isAssignedMentor(req.user!.id, courseId);
+  if (!ok) {
+    res.status(403).json({ error: 'Not assigned to this course.' });
+    return;
+  }
+  const existing = db.prepare(`SELECT * FROM meetings WHERE id = ? AND course_id = ?`).get(meetingId, courseId) as Record<string, unknown> | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Live class not found.' });
+    return;
+  }
+  const parsed = meetingSchema.partial().extend({
+    status: z.enum(['SCHEDULED', 'CANCELLED']).optional(),
+  }).safeParse({
+    ...req.body,
+    durationMinutes: req.body?.durationMinutes !== undefined ? Number(req.body.durationMinutes) : undefined,
+  });
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid live class update payload.' });
+    return;
+  }
+  let nextLink = existing.link_url ? String(existing.link_url) : null;
+  if (parsed.data.linkUrl !== undefined) {
+    const safeUrl = sanitizeSafeHttpUrl(parsed.data.linkUrl);
+    if (!safeUrl) {
+      res.status(400).json({ error: 'Only HTTP/HTTPS meeting links are permitted.' });
+      return;
+    }
+    nextLink = safeUrl;
+  }
+  let nextScheduledAt = String(existing.scheduled_at);
+  if (parsed.data.scheduledAt !== undefined) {
+    const dt = new Date(parsed.data.scheduledAt);
+    if (Number.isNaN(dt.getTime())) {
+      res.status(400).json({ error: 'Invalid scheduled date and time.' });
+      return;
+    }
+    nextScheduledAt = dt.toISOString();
+  }
+  const nextTitle = parsed.data.title !== undefined ? parsed.data.title.trim() : String(existing.title);
+  const nextType = parsed.data.meetingType ?? String(existing.meeting_type);
+  const nextDuration = parsed.data.durationMinutes ?? Number(existing.duration_minutes || 60);
+  const nextPlatform = parsed.data.platform !== undefined ? parsed.data.platform.trim() : String(existing.platform || 'Video Meeting');
+  const nextNotes = parsed.data.notes !== undefined ? parsed.data.notes.trim() : String(existing.notes || '');
+  const nextStatus = parsed.data.status ?? String(existing.status || 'SCHEDULED');
+
+  db.prepare(`
+    UPDATE meetings
+    SET title = ?, meeting_type = ?, scheduled_at = ?, duration_minutes = ?, platform = ?, status = ?, link_url = ?, notes = ?, updated_at = ?
+    WHERE id = ? AND course_id = ?
+  `).run(nextTitle, nextType, nextScheduledAt, nextDuration, nextPlatform, nextStatus, nextLink, nextNotes, nowIso(), meetingId, courseId);
+
+  if (nextStatus === 'CANCELLED' && String(existing.status) !== 'CANCELLED') {
+    notifyEnrolledTrainees(courseId, `Live Class Cancelled: ${nextTitle}`, `This scheduled session has been cancelled by the instructor.`, 'MEETING', `/trainee/live-classes`);
+  } else {
+    notifyEnrolledTrainees(courseId, `Live Class Updated: ${nextTitle}`, `${nextPlatform} session updated (${new Date(nextScheduledAt).toLocaleString()}).`, 'MEETING', `/trainee/live-classes`);
+  }
+  res.json({ ok: true, status: nextStatus });
+});
+
+router.delete('/courses/:id/meetings/:meetingId', requireAuth, requireRole('COURSE_MENTOR', 'COURSE_CREATOR'), (req: AuthRequest, res) => {
+  const courseId = String(req.params.id);
+  const meetingId = String(req.params.meetingId);
+  const ok = req.user!.role === 'COURSE_CREATOR' ? isAssignedCreator(req.user!.id, courseId) : isAssignedMentor(req.user!.id, courseId);
+  if (!ok) {
+    res.status(403).json({ error: 'Not assigned to this course.' });
+    return;
+  }
+  const existing = db.prepare(`SELECT id, title, status FROM meetings WHERE id = ? AND course_id = ?`).get(meetingId, courseId) as { id: string; title: string; status: string } | undefined;
+  if (!existing) {
+    res.status(404).json({ error: 'Live class not found.' });
+    return;
+  }
+  db.prepare(`UPDATE meetings SET status = 'CANCELLED', updated_at = ? WHERE id = ? AND course_id = ?`).run(nowIso(), meetingId, courseId);
+  if (existing.status !== 'CANCELLED') {
+    notifyEnrolledTrainees(courseId, `Live Class Cancelled: ${existing.title}`, `This scheduled session has been cancelled by the instructor.`, 'MEETING', `/trainee/live-classes`);
+  }
+  res.json({ ok: true, status: 'CANCELLED' });
+});
+
 
 router.get('/courses/:id/announcements', requireAuth, (req: AuthRequest, res) => {
   const courseId = String(req.params.id);
@@ -477,7 +643,9 @@ router.get('/issues/analytics', requireAuth, requireRole('ADMIN', 'COURSE_CREATO
 // OPPORTUNITY HUB (Section 17)
 // Shared Curator management; Admin strictly READ-ONLY (403 on writes!)
 // ========================
-router.get('/opportunities', requireAuth, (req: AuthRequest, res) => {
+// Strictly restricted to TRAINEE (browse/bookmark), OPPORTUNITY_CURATOR (manage), ADMIN (read-only).
+// COURSE_CREATOR and COURSE_MENTOR receive 403 Forbidden.
+router.get('/opportunities', requireAuth, requireRole('TRAINEE', 'OPPORTUNITY_CURATOR', 'ADMIN'), (req: AuthRequest, res) => {
   const category = String(req.query.category || 'ALL').toUpperCase();
   const includeArchived = req.query.includeArchived === 'true' && req.user!.role !== 'TRAINEE';
 

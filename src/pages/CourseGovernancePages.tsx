@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Upload } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../lib/api';
 import { AlertMessage, EmptyBlock, LoadingBlock, Modal, PageHeader } from '../components/SharedUI';
 import { useAuth } from '../context/AuthContext';
+import { CourseLiveClassesPanel } from '../components/CourseLiveClassesPanel';
 
 export const ManagedCoursesListPage: React.FC = () => {
   const { user } = useAuth();
@@ -180,7 +181,7 @@ export const CourseManageDetailPage: React.FC = () => {
   const [availMentors, setAvailMentors] = useState<Array<Record<string, unknown>>>([]);
   const [history, setHistory] = useState<{ contentHistory: Array<Record<string, unknown>>; removedContent: Array<Record<string, unknown>> } | null>(null);
   const [certData, setCertData] = useState<{ certificates: Array<Record<string, unknown>>; eligibleTrainees: Array<Record<string, unknown>> } | null>(null);
-  const [tab, setTab] = useState<'modules' | 'settings' | 'mentors' | 'performance' | 'history' | 'certs' | 'comms'>('modules');
+  const [tab, setTab] = useState<'modules' | 'live' | 'settings' | 'mentors' | 'performance' | 'history' | 'certs' | 'comms'>('modules');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -441,6 +442,7 @@ export const CourseManageDetailPage: React.FC = () => {
           isCreator
             ? [
                 ['modules', 'Modules & Content'],
+                ['live', 'Live Classes'],
                 ['settings', 'Governance & Gate'],
                 ['mentors', 'Assign Mentors'],
                 ['performance', 'Performance'],
@@ -450,6 +452,7 @@ export const CourseManageDetailPage: React.FC = () => {
               ]
             : [
                 ['modules', 'Modules & Content'],
+                ['live', 'Live Classes'],
                 ['certs', 'Certificates'],
                 ['history', 'Version History'],
                 ['comms', 'Announcements'],
@@ -732,6 +735,8 @@ export const CourseManageDetailPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {tab === 'live' && id && <CourseLiveClassesPanel courseId={id} />}
 
       {tab === 'comms' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
